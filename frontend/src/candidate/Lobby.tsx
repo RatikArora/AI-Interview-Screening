@@ -26,7 +26,7 @@ export function Lobby({
     {
       n: "03",
       title: "Nothing here scores you",
-      body: "You will not see a result, a rating or a progress grade. A human at Acme reads the conversation afterwards.",
+      body: "You will not see a result, a rating or a progress grade. A human on the hiring team reads the conversation afterwards.",
     },
     {
       n: "04",
@@ -49,7 +49,7 @@ export function Lobby({
           padding: "40px 48px",
         }}
       >
-        <Kicker>Acme Screening</Kicker>
+        <Kicker>AI Interview Screening</Kicker>
         <div style={{ maxWidth: 520 }}>
           <Kicker style={{ marginBottom: 20 }}>Waiting room</Kicker>
           <h1 style={{ fontSize: 44, lineHeight: 1.06, letterSpacing: "-.02em", margin: "0 0 20px" }}>

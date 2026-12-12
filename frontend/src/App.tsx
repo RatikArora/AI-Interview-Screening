@@ -59,7 +59,7 @@ export function App() {
       }}
     >
       {token ? (
-        <Suspense fallback={<Notice kicker="Acme Screening" title="Opening your interview…" />}>
+        <Suspense fallback={<Notice kicker="AI Interview Screening" title="Opening your interview…" />}>
           <Candidate token={token} dark={dark} />
         </Suspense>
       ) : (
@@ -84,7 +84,7 @@ function RecruiterApp() {
     void check();
   }, []);
 
-  if (!checked) return <Notice kicker="Acme Screening" title="Checking your session…" />;
+  if (!checked) return <Notice kicker="AI Interview Screening" title="Checking your session…" />;
   if (!me) return <SignIn />;
   return <Console me={me} onSignedOut={() => setMe(null)} />;
 }

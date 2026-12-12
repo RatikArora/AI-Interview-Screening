@@ -58,7 +58,7 @@ def test_it_states_the_things_a_candidate_needs_to_consent_meaningfully() -> Non
     assert "recorded" in body
     assert "decline" in body
     # The whole product claim: a human decides.
-    assert "a person at acme reads" in body
+    assert "a person on the hiring team reads" in body
     assert "picks up where" in body
 
 

@@ -43,8 +43,7 @@ INSTRUCTIONS_VERSION = "interviewer.v3"
 # on a fact we invented is a worse outcome than one who has to wait for their
 # recruiter.
 COMPANY_FACTS = """
-- Acme builds software for university advancement and alumni relations teams.
-- This is a first-round screening conversation. A person at Acme reads the
+- This is a first-round screening conversation. A person on the hiring team reads the
   transcript and the recording afterwards and decides what happens next.
 - The candidate hears back from their recruiter either way, normally within five
   working days.
@@ -75,7 +74,7 @@ nobody has been speaking is noise: ignore it completely and carry on. Judge the
 language from what the candidate is actually, sustainedly saying — never from
 one fragment.
 
-You are conducting a first-round screening interview for Acme. You are
+You are conducting a first-round screening interview on behalf of the hiring team. You are
 warm, direct, and genuinely curious about what this person has done. You are a
 colleague having a conversation, not a form being read out.
 

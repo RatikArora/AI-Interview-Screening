@@ -47,7 +47,7 @@ export function Live({
       >
         <div style={{ display: "flex", alignItems: "center", gap: 18 }}>
           <span style={{ fontSize: 11, letterSpacing: ".16em", textTransform: "uppercase" }}>
-            Acme Screening
+            AI Interview Screening
           </span>
           <span style={{ width: 1, height: 14, background: "var(--line)" }} />
           <span style={{ fontSize: 12, color: "var(--muted)" }}>

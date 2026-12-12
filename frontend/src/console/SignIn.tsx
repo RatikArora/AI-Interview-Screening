@@ -44,7 +44,7 @@ export function SignIn() {
         }}
       >
         <div style={{ fontSize: 11, letterSpacing: ".16em", textTransform: "uppercase" }}>
-          Acme Screening
+          AI Interview Screening
         </div>
         <h1
           style={{

@@ -1,4 +1,4 @@
-name: acme-screening
+name: ai-interview-screening
 
 # Everything runs in containers. The backend image is built from
 # backend/Dockerfile on Python 3.14 with uv managing dependencies.

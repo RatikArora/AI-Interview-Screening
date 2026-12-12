@@ -226,8 +226,8 @@ export function Ended({ onRequestCopy }: { onRequestCopy: () => Promise<string> 
               textWrap: "pretty",
             }}
           >
-            The recording has stopped and the conversation has been sent to the hiring team at
-            Acme. A person reads it and decides what happens next.
+            The recording has stopped and the conversation has been sent to the hiring team.
+            A person reads it and decides what happens next.
           </p>
           <p
             style={{

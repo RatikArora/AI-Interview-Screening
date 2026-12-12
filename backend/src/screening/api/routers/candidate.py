@@ -210,7 +210,7 @@ async def consent_terms() -> ConsentTerms:
             "We do note when this tab loses focus and for how long — never what "
             "you switched to. The hiring team sees that alongside the transcript.",
             "The recording and a written transcript are shared with the hiring "
-            "team at Acme, and used only for this application.",
+            "team, and used only for this application.",
             "An AI conducts the interview and drafts a summary. A person makes "
             "every decision about your application.",
             # Read from configuration rather than written into the copy: the

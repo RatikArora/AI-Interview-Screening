@@ -52,10 +52,10 @@ def test_a_real_posting_is_imported_with_its_department() -> None:
 
 
 def test_the_apply_anyway_catch_all_is_not_a_role() -> None:
-    """Acme's board carries one; it has no description to build questions
+    """A job board can carry one; it has no description to build questions
     from, and it would become an interview about nothing."""
     jobs = [
-        _job(id="a", title="Are you an Acme Enthusiast? Apply here!"),
+        _job(id="a", title="Are you an Example Enthusiast? Apply here!"),
         _job(id="b", title="General Application"),
         _job(id="c", title="Zealous to join but can't find a role?"),
     ]

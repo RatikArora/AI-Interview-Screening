@@ -1,4 +1,4 @@
-"""Acme AI screening platform.
+"""AI interview screening platform.
 
 Layering rule (enforced by review, checked by tests/test_architecture.py):
 

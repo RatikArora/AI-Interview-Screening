@@ -206,7 +206,7 @@ export function Preflight({
             textWrap: "pretty",
           }}
         >
-          A person at Acme reviews the recording and decides. The interview itself is conducted
+          A person on the hiring team reviews the recording and decides. The interview itself is conducted
           by an automated interviewer asking questions a human wrote. It does not score you.
         </div>
 

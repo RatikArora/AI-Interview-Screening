@@ -136,7 +136,7 @@ class Settings(BaseSettings):
 
     # --- recruiter auth ---
     # Create a free OAuth 2.0 Web client in Google Cloud console under the
-    # Acme Workspace, add `google_redirect_uri` to its authorised redirect
+    # Google Workspace, add `google_redirect_uri` to its authorised redirect
     # URIs, and paste both values here. Until they are set, sign-in falls back
     # to the local-only path below — which refuses outright off localhost.
     google_client_id: str = ""
@@ -160,7 +160,7 @@ class Settings(BaseSettings):
 
     # Ashby's public job-board name, the last path segment of the careers
     # embed. The careers page renders its listings from this same endpoint.
-    ashby_job_board: str = "Acme"
+    ashby_job_board: str = "your-company"
 
     # --- interview policy ---
     default_interview_minutes: int = 15

@@ -41,7 +41,7 @@ from screening.db.base import Base, TimestampMixin, UUIDPrimaryKeyMixin
 
 
 class Recruiter(Base, UUIDPrimaryKeyMixin, TimestampMixin):
-    """An Acme employee, authenticated by Google Workspace SSO."""
+    """A recruiter, authenticated by Google Workspace SSO."""
 
     __tablename__ = "recruiters"
 

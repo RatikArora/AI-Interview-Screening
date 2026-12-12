@@ -2,7 +2,7 @@
 
 Two authentication planes meet here and must never be conflated:
 
-    /api/v1/recruiter/*   Acme staff, Google Workspace SSO, full access
+    /api/v1/recruiter/*   recruiting staff, Google Workspace SSO, full access
     /api/v1/interview/*   external candidates, single-use signed link, no SSO
 
 A candidate must never be able to reach a recruiter route, and a candidate link
@@ -41,7 +41,7 @@ async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
 
 
 app = FastAPI(
-    title="Acme Screening Platform",
+    title="AI Interview Screening Platform",
     version="0.1.0",
     lifespan=lifespan,
     docs_url="/docs" if settings.is_local else None,

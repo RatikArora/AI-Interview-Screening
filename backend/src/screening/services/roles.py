@@ -6,7 +6,7 @@ retyped every time. Roles now live in their own registry: written or imported
 once, picked from a list afterwards, and their parsed competency structure is
 reused by every interview that references them.
 
-Acme publishes its openings through Ashby, which exposes a documented
+A company publishes its openings through Ashby, which exposes a documented
 public job-board endpoint. That is deliberately what this reads, rather than
 scraping the careers page — the page renders its listings from this same API in
 an iframe, so parsing the HTML would be reading a rendering of the thing we can

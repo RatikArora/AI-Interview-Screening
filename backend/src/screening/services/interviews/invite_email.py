@@ -68,7 +68,7 @@ A few things so nothing is a surprise:
   based on your CV, so it will ask about work you have actually done.
 - It is recorded — audio and video — and you are asked to agree before
   anything starts. You can decline, and that is genuinely fine.
-- Nothing scores you automatically. A person at Acme reads the
+- Nothing scores you automatically. A person on the hiring team reads the
   conversation and decides.
 - If your connection drops, just open the link again and it picks up where
   you left off.

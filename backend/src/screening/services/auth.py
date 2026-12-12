@@ -1,4 +1,4 @@
-"""Google Workspace sign-in for Acme staff.
+"""Google Workspace sign-in for recruiters.
 
 This was email-only for a while: type any address ending in the company domain
 and you had a session, with a recruiter row provisioned on first sight. The

@@ -125,12 +125,12 @@ export function Candidate({ token, dark }: { token: string; dark: boolean }) {
   );
 
   if (screen === "loading") {
-    return <Notice kicker="Acme Screening" title="Opening your interview…" />;
+    return <Notice kicker="AI Interview Screening" title="Opening your interview…" />;
   }
 
   if (screen === "blocked" && blocked) {
     return (
-      <Notice kicker="Acme Screening" title={blocked.title}>
+      <Notice kicker="AI Interview Screening" title={blocked.title}>
         <p style={{ fontSize: 16, lineHeight: 1.65, color: "var(--muted)", maxWidth: "52ch" }}>
           {blocked.body}
         </p>
@@ -193,5 +193,5 @@ export function Candidate({ token, dark }: { token: string; dark: boolean }) {
     return <Lobby status={status} onStart={() => void openPreflight()} />;
   }
 
-  return <Notice kicker="Acme Screening" title="Opening your interview…" />;
+  return <Notice kicker="AI Interview Screening" title="Opening your interview…" />;
 }

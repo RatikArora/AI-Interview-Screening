@@ -1,7 +1,7 @@
 [project]
 name = "screening"
 version = "0.1.0"
-description = "Acme AI screening platform — interview preparation, live voice interview, post-interview intelligence"
+description = "AI interview screening platform — interview preparation, live voice interview, post-interview intelligence"
 requires-python = ">=3.14,<3.15"
 dependencies = [
     # API

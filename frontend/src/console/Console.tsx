@@ -108,7 +108,7 @@ export function Console({ me, onSignedOut }: { me: Recruiter; onSignedOut: () =>
               whiteSpace: "nowrap",
             }}
           >
-            Acme Screening
+            AI Interview Screening
           </span>
           <span style={{ width: 1, height: 14, background: "var(--line)", flex: "none" }} />
           {NAV.map((item) => (
