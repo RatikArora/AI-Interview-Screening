@@ -1,0 +1,265 @@
+/* Modernist tokens, taken from the design system, plus the two theme ramps the
+   Candidate Interview screen defines on top of them. */
+@import url("https://fonts.googleapis.com/css2?family=Archivo:wght@400;600;800&display=swap");
+
+:root {
+  --color-bg: #f3f2f2;
+  --color-surface: #eae9e9;
+  --color-text: #201e1d;
+  --color-accent: #ec3013;
+  --color-divider: color-mix(in srgb, #201e1d 40%, transparent);
+
+  --color-accent-600: #dd2b0f;
+  --color-accent-700: #ae1800;
+
+  --font-heading: "Archivo", system-ui, sans-serif;
+  --font-heading-weight: 800;
+  --font-body: "Archivo", system-ui, sans-serif;
+
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --radius-md: 0px;
+}
+
+/* The screen's own semantic names. Everything below reads from these, so the
+   light and dark interviews differ in one place rather than at every rule. */
+[data-theme] {
+  --bg: #f3f2f2;
+  --surface: #eae9e9;
+  --ink: #201e1d;
+  --accent: #ec3013;
+  --line: color-mix(in srgb, #201e1d 18%, transparent);
+  --line-strong: color-mix(in srgb, #201e1d 42%, transparent);
+  --muted: color-mix(in srgb, #201e1d 55%, transparent);
+  --faint: color-mix(in srgb, #201e1d 8%, transparent);
+}
+
+[data-theme="dark"] {
+  --bg: #141312;
+  --surface: #1e1c1b;
+  --ink: #f0eeec;
+  --accent: #ff563c;
+  --line: color-mix(in srgb, #f0eeec 16%, transparent);
+  --line-strong: color-mix(in srgb, #f0eeec 38%, transparent);
+  --muted: color-mix(in srgb, #f0eeec 58%, transparent);
+  --faint: color-mix(in srgb, #f0eeec 7%, transparent);
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  background: #141312;
+  color: var(--color-text);
+  font-family: var(--font-body);
+  font-size: 15px;
+  line-height: 1.55;
+}
+
+h1,
+h2,
+h3,
+h4 {
+  font-family: var(--font-heading);
+  font-weight: var(--font-heading-weight);
+  line-height: 1.12;
+  letter-spacing: -0.015em;
+  margin: 0 0 var(--space-2);
+}
+
+p {
+  margin: 0 0 var(--space-3);
+}
+
+:focus {
+  outline: none;
+}
+:focus-visible {
+  outline: 2px solid var(--accent, var(--color-accent));
+  outline-offset: 2px;
+}
+::selection {
+  background: color-mix(in srgb, var(--color-accent) 30%, transparent);
+}
+
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  cursor: pointer;
+  text-decoration: none;
+  font-family: var(--font-heading);
+  font-weight: var(--font-heading-weight);
+  font-size: 14px;
+  line-height: 1.2;
+  color: var(--ink, var(--color-text));
+  background: transparent;
+  border: 1px solid transparent;
+  padding: var(--space-2) calc(var(--space-3) * 1.2);
+  border-radius: var(--radius-md);
+}
+.btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+.btn-primary {
+  background: var(--accent, var(--color-accent));
+  color: var(--bg, var(--color-bg));
+}
+.btn-primary:hover:not(:disabled) {
+  background: var(--color-accent-600);
+}
+.btn-primary:active:not(:disabled) {
+  background: var(--color-accent-700);
+}
+.btn-secondary {
+  border-color: var(--line-strong, var(--color-divider));
+}
+.btn-secondary:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--ink) 7%, transparent);
+}
+.btn-secondary:active:not(:disabled) {
+  background: color-mix(in srgb, var(--ink) 14%, transparent);
+}
+.btn-ghost {
+  color: var(--accent, var(--color-accent));
+  padding-inline: var(--space-1);
+}
+.btn-ghost:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
+}
+
+.input {
+  width: 100%;
+  font-family: var(--font-body);
+  font-size: 15px;
+  padding: 12px;
+  background: transparent;
+  border: 1px solid var(--line-strong);
+  color: var(--ink);
+  border-radius: 0;
+}
+.input:focus-visible {
+  border-color: var(--accent);
+  outline-offset: 0;
+}
+
+.kicker {
+  font-size: 11px;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+/* The imported design is drawn for a wide desktop. These three rules are what
+   keep it from colliding on a narrower one rather than a general responsive
+   pass — nobody sits a screening interview on a phone, but plenty of people
+   work in a half-width window. */
+.app-header {
+  gap: 24px;
+}
+.app-header > :first-child {
+  min-width: 0;
+  overflow: hidden;
+}
+.app-header .nav-secondary {
+  display: none;
+}
+
+.console-grid {
+  grid-template-columns: minmax(0, 1fr) 400px;
+}
+.row-grid {
+  grid-template-columns: 1.4fr 1fr 1fr 0.7fr;
+}
+.row-grid > .col-created {
+  display: none;
+}
+
+@media (min-width: 1180px) {
+  .app-header .nav-secondary {
+    display: inline;
+  }
+  .row-grid {
+    grid-template-columns: 1.4fr 1fr 1fr 1fr 0.7fr;
+  }
+  .row-grid > .col-created {
+    display: block;
+  }
+}
+
+@media (max-width: 900px) {
+  .console-grid {
+    grid-template-columns: minmax(0, 1fr);
+    grid-auto-rows: min-content;
+    overflow: auto;
+  }
+}
+
+/* Every candidate screen is two panes side by side. Below this they stack:
+   the device check squeezed into a third of a narrow window is exactly the
+   screen that must not be hard to read, since its whole job is convincing
+   someone their microphone works. `!important` because the widths are inline,
+   the way the design wrote them. */
+@media (max-width: 1000px) {
+  .pane-split {
+    grid-template-columns: minmax(0, 1fr) !important;
+    grid-auto-rows: min-content;
+    overflow: auto;
+  }
+  .pane-split > * {
+    border-right: none !important;
+    padding-left: 32px !important;
+    padding-right: 32px !important;
+  }
+  .pane-split > * + * {
+    border-top: 2px solid var(--line-strong);
+  }
+}
+
+@media (max-width: 900px) {
+  .live-body {
+    flex-direction: column;
+  }
+  .live-presence {
+    flex-basis: 170px !important;
+    border-right: none !important;
+    border-bottom: 2px solid var(--line-strong);
+  }
+}
+
+@keyframes recdot {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.35;
+  }
+}
+
+/* Competencies read down the left, the things worth acting on down the right.
+   Collapses to one column when the drawer cannot hold both, rather than
+   squeezing a 64ch summary into half of a phone. */
+.report-body {
+  grid-template-columns: minmax(0, 1fr) 400px;
+}
+
+@media (max-width: 1080px) {
+  .report-body {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * {
+    animation: none !important;
+    transition: none !important;
+  }
+}

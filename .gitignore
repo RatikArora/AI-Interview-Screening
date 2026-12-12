@@ -1,0 +1,51 @@
+# Secrets — never commit
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+htmlcov/
+.coverage
+dist/
+build/
+*.egg-info/
+
+# Node
+node_modules/
+.next/
+out/
+.turbo/
+*.tsbuildinfo
+coverage/
+
+# Editors / OS
+.DS_Store
+.idea/
+.vscode/*
+!.vscode/extensions.json
+
+# Local data / artifacts
+/data/
+/tmp/
+*.log
+storage/
+recordings/
+
+# Root-level Node (Railway IaC SDK only)
+/package-lock.json
+
+# Caches / deploy configs
+.mypy_cache/
+.vercel/
+.railway/
+celerybeat-schedule*
+*.pkg

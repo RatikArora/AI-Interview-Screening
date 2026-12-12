@@ -1,0 +1,156 @@
+[project]
+name = "screening"
+version = "0.1.0"
+description = "Acme AI screening platform — interview preparation, live voice interview, post-interview intelligence"
+requires-python = ">=3.14,<3.15"
+dependencies = [
+    # API
+    "fastapi>=0.115",
+    "uvicorn[standard]>=0.32",
+    "python-multipart>=0.0.17",
+    # Config & validation
+    "pydantic>=2.9",
+    "pydantic-settings>=2.6",
+    # Persistence
+    "sqlalchemy[asyncio]>=2.0.36",
+    "asyncpg>=0.30",
+    # psycopg3 for the synchronous paths (Alembic, Celery). Chosen over
+    # psycopg2 for current-Python wheel availability.
+    "psycopg[binary]>=3.2",
+    "alembic>=1.14",
+    # Cache / session state / queue broker
+    "redis>=5.2",
+    "celery>=5.4",
+    # AI providers
+    "anthropic>=0.40",
+    "openai>=1.57",
+    # Realtime voice
+    "livekit-api>=0.8",
+    # Document parsing
+    "python-docx>=1.1",
+    # Object storage (Cloudflare R2 via S3 API)
+    "boto3>=1.35",
+    # Auth
+    "authlib>=1.3",
+    "pyjwt>=2.10",
+    # Utilities
+    "httpx>=0.28",
+    "structlog>=24.4",
+    "tenacity>=9.0",
+    "pdfplumber>=0.11",
+]
+
+[project.optional-dependencies]
+agent = [
+    # Installed separately: the agent worker is a distinct process with a
+    # heavier dependency tree than the API.
+    "livekit-agents[openai,silero]>=1.0",
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=8.3",
+    "pytest-asyncio>=0.24",
+    "pytest-cov>=6.0",
+    "respx>=0.21",
+    "ruff>=0.8",
+    "mypy>=1.13",
+    "types-boto3>=1.35",
+    "reportlab>=5.0.0",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/screening"]
+
+# ---------------------------------------------------------------------------
+# Ruff
+# ---------------------------------------------------------------------------
+[tool.ruff]
+line-length = 100
+target-version = "py314"
+src = ["src", "tests"]
+# Migrations are append-only once merged; old ones predate current style rules
+# and are never reformatted.
+extend-exclude = ["alembic/versions"]
+
+[tool.ruff.lint]
+select = [
+    "E", "W",    # pycodestyle
+    "F",         # pyflakes
+    "I",         # isort
+    "N",         # pep8-naming
+    "UP",        # pyupgrade
+    "B",         # bugbear
+    "A",         # builtins shadowing
+    "C4",        # comprehensions
+    "DTZ",       # timezone-aware datetimes
+    "T20",       # no print
+    "SIM",       # simplify
+    "PTH",       # pathlib
+    "RUF",
+    "ASYNC",     # async correctness
+    "S",         # bandit security
+]
+ignore = [
+    "S101",  # assert is fine in tests
+    "B008",  # FastAPI Depends() in defaults is idiomatic
+]
+
+[tool.ruff.lint.per-file-ignores]
+# RUF001: fixture documents legitimately contain en dashes and other typography.
+"tests/*" = ["S105", "S106", "T20", "RUF001"]
+"src/screening/workers/*" = ["T20"]
+
+[tool.ruff.lint.isort]
+known-first-party = ["screening"]
+
+# ---------------------------------------------------------------------------
+# mypy — strict everywhere, strictest in the domain layer
+# ---------------------------------------------------------------------------
+[tool.mypy]
+python_version = "3.14"
+strict = true
+warn_unreachable = true
+disallow_any_explicit = false
+plugins = ["pydantic.mypy"]
+files = ["src", "tests"]
+
+[[tool.mypy.overrides]]
+module = "screening.domain.*"
+disallow_any_explicit = true
+
+[[tool.mypy.overrides]]
+module = ["celery.*", "boto3.*", "botocore.*", "livekit.*", "authlib.*", "docx.*", "reportlab.*"]
+ignore_missing_imports = true
+
+# Celery's @shared_task is untyped, so every task would otherwise be reported as
+# untyped itself. The task bodies are still checked.
+[[tool.mypy.overrides]]
+module = "screening.workers.*"
+disallow_untyped_decorators = false
+
+# ---------------------------------------------------------------------------
+# pytest
+# ---------------------------------------------------------------------------
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+# `src` is listed explicitly rather than relying on the editable install: uv
+# marks the whole .venv UF_HIDDEN on macOS, and Python 3.14's site.addpackage
+# skips hidden .pth files, so the editable path entry silently never registers.
+pythonpath = ["src", "."]
+asyncio_mode = "auto"
+# Tests that spend money are opt-in. A bare `pytest` must never bill anyone;
+# `pytest -m live` overrides this, since the last -m on the command line wins.
+addopts = "-q --strict-markers --strict-config -m 'not live'"
+markers = [
+    "live: hits real provider APIs and costs money; deselected by default",
+    "integration: requires Postgres and Redis to be running",
+]
+
+[tool.coverage.run]
+source = ["src/screening"]
+branch = true

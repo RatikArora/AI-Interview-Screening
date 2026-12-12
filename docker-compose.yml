@@ -1,0 +1,123 @@
+name: acme-screening
+
+# Everything runs in containers. The backend image is built from
+# backend/Dockerfile on Python 3.14 with uv managing dependencies.
+#
+#   make up       start the whole stack
+#   make logs     follow application logs
+#   make shell    a shell inside the api container
+#
+# Postgres and Redis are pinned to tags already cached locally, because Docker
+# Hub is unreachable from this machine. Bump them wherever that is not true.
+
+x-backend: &backend
+  build:
+    context: ./backend
+    target: dev
+  env_file: [.env]
+  environment:
+    # Service names, not localhost: these resolve on the compose network.
+    DATABASE_URL: postgresql+asyncpg://screening:screening@postgres:5432/screening
+    REDIS_URL: redis://redis:6379/0
+    STORAGE_ENDPOINT_URL: http://minio:9000
+    PYTHONPATH: /app/src
+  volumes:
+    # Source only, directory by directory, so edits take effect without a
+    # rebuild. Deliberately not `./backend:/app`: that mounts the host's macOS
+    # .venv over the image's Linux one, and the named volume that used to fix
+    # it survived rebuilds — so a newly added dependency stayed missing inside
+    # the container no matter how many times the image was built.
+    - ./backend/src:/app/src
+    - ./backend/alembic:/app/alembic
+    - ./backend/tests:/app/tests
+  depends_on:
+    postgres: {condition: service_healthy}
+    redis: {condition: service_healthy}
+
+services:
+  postgres:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: screening
+      POSTGRES_PASSWORD: screening
+      POSTGRES_DB: screening
+    # Non-default host port: 5432 and 5433 are already in use on this machine.
+    ports: ["5434:5432"]
+    volumes: [postgres_data:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U screening -d screening"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  redis:
+    image: redis:6.0
+    command: redis-server --appendonly yes
+    ports: ["6380:6379"]
+    volumes: [redis_data:/data]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  api:
+    <<: *backend
+    ports: ["8000:8000"]
+    command:
+      ["uvicorn", "screening.api.main:app", "--host", "0.0.0.0", "--port", "8000", "--reload"]
+
+  # Preparation, transcript processing and report generation.
+  # Queues are named explicitly: task_routes sends work to `preparation` and
+  # `analysis`, and a worker without -Q listens only to `celery`, so the jobs
+  # would queue up forever with the worker sitting idle beside them.
+  worker:
+    <<: *backend
+    command:
+      ["celery", "-A", "screening.workers.app", "worker", "--loglevel=info",
+       "--concurrency=2", "-Q", "preparation,analysis,maintenance,celery"]
+
+  # Beat only schedules; the worker above executes. Exactly one replica, ever —
+  # two beats would double-fire the purge.
+  beat:
+    <<: *backend
+    command: ["celery", "-A", "screening.workers.app", "beat", "--loglevel=info"]
+
+  # The interviewer. Registered under an explicit agent name, so it only ever
+  # joins a room the API has created a dispatch for, and needs no inbound ports.
+  #
+  # Opt-in locally: docker compose --profile agent up -d
+  # WebRTC media cannot traverse Docker Desktop's NAT on macOS — the signalling
+  # connection succeeds and then the peer connection fails ("Publisher pc state
+  # failed"), so the interviewer joins and immediately loses the room. Run it on
+  # the host with `make agent` instead. In production, where the host network is
+  # the container network, this profile is the deployment.
+  agent:
+    <<: *backend
+    profiles: ["agent"]
+    command: ["python", "-m", "screening.realtime.worker"]
+
+  # Opt-in S3-compatible storage, standing in for Cloudflare R2:
+  #   docker compose --profile storage up -d
+  #
+  # Note that LiveKit Cloud's egress uploads directly to the bucket, so it has
+  # to be able to reach it. A MinIO on this laptop is reachable from the app but
+  # not from LiveKit, which means recordings only land end to end once the
+  # bucket is a real R2 endpoint. See services/interviews/recording.py.
+  #
+  # Console is on 9101: 9001 is already taken on this machine, same as the
+  # Postgres and Redis ports above.
+  minio:
+    image: minio/minio:latest
+    profiles: ["storage"]
+    command: server /data --console-address ":9101"
+    environment:
+      MINIO_ROOT_USER: screening
+      MINIO_ROOT_PASSWORD: screening123
+    ports: ["9000:9000", "9101:9101"]
+    volumes: [minio_data:/data]
+
+volumes:
+  postgres_data:
+  redis_data:
+  minio_data:
