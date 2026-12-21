@@ -306,7 +306,7 @@ export interface NewInterview {
   github_url?: string;
   scheduled_minutes: number;
   recruiter_notes?: string;
-  difficulty?: "standard" | "hard" | "expert";
+  difficulty?: "easy" | "standard" | "hard" | "expert";
   focus_areas?: string[];
 }
 

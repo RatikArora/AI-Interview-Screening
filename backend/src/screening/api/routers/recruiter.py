@@ -93,7 +93,7 @@ class CreateInterviewRequest(StrictModel):
     recruiter_notes: str | None = None
     # Structured shaping. Both are optional and default to the plain interview;
     # they fold into the same brief the note does (schemas.interview_brief).
-    difficulty: Difficulty = Difficulty.STANDARD
+    difficulty: Difficulty = Difficulty.EASY
     focus_areas: list[str] = Field(default_factory=list, max_length=8)
 
 

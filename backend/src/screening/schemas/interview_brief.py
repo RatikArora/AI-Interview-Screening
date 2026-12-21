@@ -17,11 +17,13 @@ from enum import StrEnum
 class Difficulty(StrEnum):
     """How demanding the interview should be.
 
-    STANDARD is the interview the system already ran; the other two only raise
-    the bar. They never touch the conduct rules — an EXPERT interview is harder,
-    not ruder, and every fairness and no-verdict limit still holds.
+    STANDARD is the interview the system already ran. EASY lowers the bar for
+    demos and early-career screens; HARD and EXPERT raise it. None of them touch
+    the conduct rules: an EXPERT interview is harder, not ruder, an EASY one is
+    gentler, not a giveaway, and every fairness and no-verdict limit still holds.
     """
 
+    EASY = "easy"
     STANDARD = "standard"
     HARD = "hard"
     EXPERT = "expert"
@@ -31,6 +33,15 @@ class Difficulty(StrEnum):
 # the live interviewer presses, through the same brief channel the free note
 # uses. STANDARD contributes nothing — it is the unmodified baseline.
 _DIFFICULTY_DIRECTIVE: dict[Difficulty, str] = {
+    Difficulty.EASY: (
+        "Run this at an easy, friendly bar. Ask simple, open questions about what "
+        "they did and how it went: what they built, what their part was, what was "
+        "tricky. Keep each question short and to one idea. Do not press for "
+        "numbers, trade-offs or edge cases, and accept a reasonable answer the "
+        "first time. Any code question is a plain read of what is on screen: "
+        "what does this code do, and what would you rename or tidy. Never ask "
+        "them to optimise, debug in their head, or reason about complexity."
+    ),
     Difficulty.STANDARD: "",
     Difficulty.HARD: (
         "Run this at a hard bar. Do not accept a label or a generality where a "

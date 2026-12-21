@@ -157,7 +157,7 @@ function NewInterviewForm({
   // form was still offering 25 and quietly overriding it on every interview.
   const [minutes, setMinutes] = useState(15);
   const [notes, setNotes] = useState("");
-  const [difficulty, setDifficulty] = useState<"standard" | "hard" | "expert">("standard");
+  const [difficulty, setDifficulty] = useState<"easy" | "standard" | "hard" | "expert">("easy");
   // Comma/enter-separated tags the recruiter wants the interview to weight.
   const [focus, setFocus] = useState<string[]>([]);
   const [focusDraft, setFocusDraft] = useState("");
@@ -282,11 +282,12 @@ function NewInterviewForm({
         <select
           value={difficulty}
           onChange={(event) =>
-            setDifficulty(event.target.value as "standard" | "hard" | "expert")
+            setDifficulty(event.target.value as "easy" | "standard" | "hard" | "expert")
           }
           className="input"
           style={{ marginTop: 6 }}
         >
+          <option value="easy">Easy — simple questions, read-the-code only</option>
           <option value="standard">Standard — a normal screen</option>
           <option value="hard">Hard — push for specifics, no hand-waving</option>
           <option value="expert">Expert — senior bar, verify every claim</option>
