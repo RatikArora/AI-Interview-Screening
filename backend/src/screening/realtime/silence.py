@@ -57,6 +57,7 @@ class SilenceWatch:
         self._quiet_since = now
         self._requested_at: float | None = None
         self._unanswered = 0
+        self._unheard = 0
         self._recovering = False
 
     def agent_state(self, state: str, now: float) -> None:
@@ -64,6 +65,8 @@ class SilenceWatch:
         if speaking and self._requested_at is not None:
             self._unanswered += 1
             self._requested_at = None
+        if speaking:
+            self._unheard = 0
         if speaking:
             self._recovering = False
         if self._agent_speaking and not speaking:
@@ -80,15 +83,21 @@ class SilenceWatch:
         self._user_speaking = speaking
 
     def model_failed(self, now: float) -> None:
-        """The model errored or reconnected; whatever it was saying may be lost."""
+        """The model errored or reconnected; whatever it was saying may be lost.
+
+        A request already in flight keeps its timestamp, so a model failing on
+        every call is retried at the retry pace, not once per error.
+        """
         self._recovering = True
-        self._requested_at = None
         self._quiet_since = min(self._quiet_since, now)
 
     def due(self, now: float) -> Nudge | None:
         if self._agent_speaking or self._user_speaking:
             return None
         if self._unanswered >= self._max_unanswered and not self._recovering:
+            return None
+        if self._unheard >= self._max_unanswered:
+            # Asked repeatedly and never heard: the model is not answering.
             return None
         wait = self._recover_after if self._recovering else self._check_in_after
         if self._requested_at is not None:
@@ -97,6 +106,8 @@ class SilenceWatch:
         since = self._requested_at if self._requested_at is not None else self._quiet_since
         if now - since < wait:
             return None
+        if self._requested_at is not None:
+            self._unheard += 1
         self._requested_at = now
         return Nudge.RECOVER if self._recovering else Nudge.CHECK_IN
 

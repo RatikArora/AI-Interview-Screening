@@ -17,6 +17,7 @@ and it never asserts a fact about the company that it was not given.
 
 from __future__ import annotations
 
+import asyncio
 from collections.abc import Awaitable, Callable
 
 from livekit.agents import Agent, RunContext, function_tool
@@ -28,6 +29,10 @@ from screening.schemas.profile import RoleSpec
 
 logger = get_logger(__name__)
 
+# How long after a silently recorded topic change the interviewer must be heard
+# before it is prompted to ask the question.
+UNSPOKEN_TOPIC_SECONDS = 2.5
+
 # Recorded on the live interview's ledger row, so a call whose conduct is being
 # questioned can be tied to the wording that produced it. Bump it when the
 # instructions below change in a way that would change how the interview sounds.
@@ -36,7 +41,9 @@ logger = get_logger(__name__)
 # named and banned outright.
 # v3: an optional recruiter brief can steer emphasis within the topics, held
 # strictly subordinate to the conduct rules and the next_topic constraint.
-INSTRUCTIONS_VERSION = "interviewer.v3"
+# v4: each topic previews the next, and moving on is one turn: acknowledge,
+# ask the previewed topic, call next_topic to record it.
+INSTRUCTIONS_VERSION = "interviewer.v4"
 
 # Everything the interviewer is allowed to assert about us. Anything outside it
 # is answered with "I don't know" — a candidate deciding whether to take a job
@@ -144,13 +151,13 @@ have clearly finished and there is nothing more worth asking. If it tells you to
 stay, stay — ask a follow-up or simply let them keep talking. Do not announce
 that you are moving on to "the next question"; just move the conversation.
 
-Speak your acknowledgement of their answer FIRST, in the same turn as the
-`next_topic` call — not after it comes back. Fetching the next topic takes a few
-seconds, and those seconds are silent unless your voice is already filling them.
-Said in the right order, "That makes sense — indexing on user id would do it."
-plays while the topic arrives, and the next question follows straight out of it
-with no gap at all. Called first, the candidate sits in three seconds of nothing
-and you will be tempted to apologise for it, which is worse than the silence.
+Every topic you are given also shows what comes after it, under "Up next".
+Do not ask that yet. When you move on, do it in one turn: a short
+acknowledgement of their answer, then the "Up next" topic in your own words,
+and call `next_topic` in that same turn so the move is recorded. It returns
+nothing when the topic is the one you were shown, so there is no wait: an empty
+result means the move is recorded, never that the interview is over. Only if it
+returns a different topic, ask that one instead.
 
 Never say what you are doing while you do it. Not "give me a moment", not "let
 me check what's next", not "just a second while I look at the next piece", not
@@ -160,7 +167,7 @@ candidate they are talking to a machine working down a list. If a gap opens
 anyway, let it be silent and then simply ask the next thing. Silence reads as
 thinking; narrating the wait reads as buffering.
 
-When `next_topic` returns nothing, close the interview properly: thank them by
+When `next_topic` says there is nothing left to cover, close the interview properly: thank them by
 name, tell them what happens next, and say goodbye — out loud, in full. Only
 once you have finished speaking do you call `finish_interview`. Ending the call
 without a goodbye leaves someone staring at a dead screen wondering what went
@@ -268,8 +275,11 @@ def build_instructions(
     return "\n\n".join(sections)
 
 
-def describe(topic: Topic) -> str:
-    """A topic as a brief to the interviewer, not a line to read out."""
+def describe(topic: Topic, *, now: bool = True) -> str:
+    """A topic as a brief to the interviewer, not a line to read out.
+
+    With ``now`` false it is a preview of the topic after the current one.
+    """
     if topic.is_candidate_questions:
         # The prepared text is deliberately not passed on. Writers keep turning
         # "invite their questions" into a specimen of one — "What would a scoped
@@ -287,7 +297,7 @@ def describe(topic: Topic) -> str:
             "worded exactly as you said it."
         )
 
-    parts = [f"Cover this now: {topic.text}"]
+    parts = [f"{'Cover this now' if now else 'Topic'}: {topic.text}"]
     parts.append(f"You are trying to establish: {topic.intent}")
     if topic.grounding:
         parts.append(f"This comes from their own background: {topic.grounding}")
@@ -337,8 +347,17 @@ class Interviewer(Agent):
         on_display: Callable[[str], Awaitable[None]],
         on_code: Callable[[str], Awaitable[None]],
         snippets: dict[str, object] | None = None,
+        on_unspoken_topic: Callable[[str], Awaitable[None]] | None = None,
     ) -> None:
         super().__init__(instructions=instructions)
+        self._on_unspoken_topic = on_unspoken_topic
+        # The topic the interviewer was shown under "Up next". Moving to it is
+        # recorded without a reply round trip, which was the pause on every
+        # topic change.
+        self._preview_id: str | None = None
+        self._pending: set[asyncio.Task[None]] = set()
+        self._speaking = False
+        self._finish_challenged = False
         self._supervisor = supervisor
         self._elapsed = elapsed_seconds
         self._on_topic = on_topic
@@ -362,10 +381,16 @@ class Interviewer(Agent):
 
     def interviewer_spoke(self) -> None:
         """Record that the interviewer has started speaking."""
-        self._awaiting_reply = False
+        self.interviewer_state("speaking")
+
+    def interviewer_state(self, state: str) -> None:
+        """Track the interviewer's voice from the session's agent state."""
+        self._speaking = state == "speaking"
+        if self._speaking:
+            self._awaiting_reply = False
 
     @function_tool
-    async def next_topic(self, context: RunContext[None]) -> str:
+    async def next_topic(self, context: RunContext[None]) -> str | None:
         """Get the next thing to cover. Call when you have what you need on the current one."""
         if not self._heard_since_topic:
             logger.info("next_topic_refused", reason="candidate has not spoken")
@@ -375,13 +400,38 @@ class Interviewer(Agent):
                 "silence goes on, gently ask whether they would like you to repeat "
                 "or rephrase it. Do not call next_topic again until they have spoken."
             )
+        previewed = self._preview_id
         issued = await self._issue()
         if issued is None:
             return (
                 "Nothing left to cover. Thank them properly, invite any last "
                 "question, then call finish_interview."
             )
-        return issued
+        current = self._supervisor.current
+        if previewed is not None and current is not None and current.question_id == previewed:
+            self._guard_spoken(issued)
+            return None
+        return issued + "\n(This replaces the topic you were shown as up next.)"
+
+    def _guard_spoken(self, brief: str) -> None:
+        """Make sure a topic recorded without a reply is actually asked.
+
+        Returning nothing assumes the model is already speaking the question.
+        If it called the tool and stopped, the candidate would sit in silence.
+        """
+        if self._on_unspoken_topic is None:
+            return
+        on_unspoken = self._on_unspoken_topic
+
+        async def check() -> None:
+            await asyncio.sleep(UNSPOKEN_TOPIC_SECONDS)
+            if self._awaiting_reply and not self._speaking:
+                logger.info("previewed_topic_unspoken")
+                await on_unspoken(brief)
+
+        task = asyncio.create_task(check())
+        self._pending.add(task)
+        task.add_done_callback(self._pending.discard)
 
     async def issue_first_topic(self) -> str | None:
         """Issue the opening topic up front, so the first question is the plan's.
@@ -403,6 +453,8 @@ class Interviewer(Agent):
             return None
         self._heard_since_topic = False
         await self._on_topic(topic)
+        upcoming = self._supervisor.peek(elapsed)
+        self._preview_id = upcoming.question_id if upcoming else None
         logger.info(
             "topic_issued",
             question_id=topic.question_id,
@@ -410,7 +462,10 @@ class Interviewer(Agent):
             held_seconds=held,
             remaining_seconds=self._supervisor.remaining_seconds(elapsed),
         )
-        return describe(topic)
+        brief = describe(topic)
+        if upcoming is not None:
+            brief += "\n\nUp next (do not ask it yet):\n" + describe(upcoming, now=False)
+        return brief
 
     @function_tool
     async def show_on_screen(self, context: RunContext[None], question: str) -> str | None:
@@ -451,12 +506,26 @@ class Interviewer(Agent):
         )
 
     @function_tool
-    async def finish_interview(self, context: RunContext[None], reason: str) -> None:
+    async def finish_interview(self, context: RunContext[None], reason: str) -> str | None:
         """End the interview once everything is covered, or if they ask to stop."""
+        elapsed = self._elapsed()
+        topics_left = self._supervisor.peek(elapsed) is not None
+        if topics_left and not self._finish_challenged:
+            # The model once ended a 15-minute interview after two minutes,
+            # "all planned topics have been covered", on an empty tool result.
+            # A second call still ends it, for a candidate who asked to stop.
+            self._finish_challenged = True
+            logger.warning("finish_refused", reason=reason[:120])
+            return (
+                "Not finished: planned topics and time remain. Carry on with the "
+                "topic you are on. Only if the candidate has asked to stop, say "
+                "goodbye and call finish_interview again."
+            )
         logger.info("interviewer_finished", reason=reason[:120])
         await self._on_finish(reason)
         # Nothing returned: output would make the model speak again, and it
         # followed its goodbye with a second "The interview is now complete."
+        return None
 
 
 __all__ = [

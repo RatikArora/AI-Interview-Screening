@@ -8,9 +8,19 @@ A first-round screening interviewer that speaks with candidates in real time, th
 | --- | --- |
 | ![Role picker](docs/screenshots/role-picker.jpg) | ![Roles](docs/screenshots/roles.jpg) |
 
-![Report](docs/screenshots/report.jpg)
+### The report
 
-![Operations](docs/screenshots/operations.jpg)
+From a test interview with a fictional candidate. The summary is written for the recruiter; every competency rating quotes the answer it rests on, with a timestamp into the transcript.
+
+![Report summary](docs/screenshots/report.jpg)
+
+| Evidence per competency | Transcript |
+| --- | --- |
+| ![Competencies with quoted evidence](docs/screenshots/report-competencies.jpg) | ![Transcript](docs/screenshots/report-transcript.jpg) |
+
+| Cost of one interview | Operations |
+| --- | --- |
+| ![Cost per model call](docs/screenshots/report-cost.jpg) | ![Operations](docs/screenshots/operations.jpg) |
 
 ---
 
@@ -193,6 +203,8 @@ sequenceDiagram
 | Starts on plan | The first topic is issued before the greeting, so the opening question is the planned one rather than something the model improvised from the CV. |
 | Never leaves dead air | A silence watch checks in after 20 s of quiet, retries until it is actually heard, and after a model error or reconnect apologises and repeats the question. |
 | Asks once | Any tool output makes the realtime model take another turn, which used to repeat the question or say goodbye twice. So `finish_interview` returns nothing, and `show_on_screen` asks for a spoken turn only when the interviewer has not yet replied to the candidate. |
+| Moves on without a pause | Each topic arrives with a preview of the next, so the interviewer acknowledges the answer and asks the next question in one turn; `next_topic` only records the move. If it was silent for 2.5 s after recording one, it is prompted to ask. |
+| Fails cleanly | A provider error no retry can fix (out of credit, key rejected) ends the interview at once and saves what was said; other errors are retried at a measured pace and reported once. |
 | Stays on plan | A supervisor tracks which blueprint topics are covered and how much time is left. The model decides *when* to move on; the supervisor decides *what* comes next. |
 | Shows what it is asking | Questions and code snippets are pushed to the candidate's screen over a data channel as they are spoken. |
 | Handles people leaving | If the candidate disconnects, a 30 s grace period allows a reconnect. After that, the interview ends through the normal path: drain, persist, report. |

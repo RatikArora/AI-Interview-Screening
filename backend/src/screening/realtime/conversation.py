@@ -46,7 +46,7 @@ from screening.realtime.silence import INSTRUCTIONS, SilenceWatch
 from screening.schemas.blueprint import InterviewBlueprint
 from screening.schemas.profile import RoleSpec
 from screening.schemas.transcript import EventType, InterviewEvent, Speaker, TurnKind
-from screening.services.issues import record_issue
+from screening.services.issues import classify_provider_error, record_issue
 
 logger = get_logger(__name__)
 
@@ -125,6 +125,9 @@ ENDPOINTING: EndpointingOptions = {"min_delay": 0.8, "max_delay": 6.0}
 # schedule. Only reached if the model keeps generating after it said it was done.
 GOODBYE_DRAIN_SECONDS = 30.0
 SESSION_CLOSE_SECONDS = 10.0
+
+# Provider failures no retry can fix within an interview.
+FATAL_PROVIDER_ERRORS = frozenset({"provider_out_of_credit", "provider_key_invalid"})
 
 # How long a candidate may be gone before the interview is ended as left. Long
 # enough to ride out a dropped Wi-Fi connection, short enough that the report
@@ -308,7 +311,17 @@ async def conduct(
         finished.set()
 
     session = build_realtime_session(context.proc.userdata["vad"])
+
+    async def ask_unspoken_topic(brief: str) -> None:
+        session.generate_reply(
+            instructions=(
+                "Briefly acknowledge their last answer, then ask this topic. It is "
+                "already recorded, so do not call next_topic:\n" + brief
+            )
+        )
+
     agent = Interviewer(
+        on_unspoken_topic=ask_unspoken_topic,
         instructions=build_instructions(
             blueprint,
             role,
@@ -337,17 +350,36 @@ async def conduct(
         presence_tasks.add(task)
         task.add_done_callback(presence_tasks.discard)
 
+    reported_errors: set[str] = set()
+
     @session.on("error")
     def _on_session_error(event: Any) -> None:
         # Model and pipeline errors the SDK recovers from, such as a reply that
-        # timed out. Each one is dead air for the candidate, so it is tracked.
+        # timed out. Each one is dead air for the candidate, so it is tracked,
+        # once per kind: a failing provider raised 650 of these in 8 minutes.
         error = getattr(event, "error", event)
-        logger.warning("agent_error", error=str(error)[:300])
+        message = str(error)
+        logger.warning("agent_error", error=message[:300])
+        kind = classify_provider_error(message)
+        if kind in FATAL_PROVIDER_ERRORS:
+            # Retrying cannot help: end now and save what was said, rather than
+            # leave the candidate in a silent room until the hard timeout.
+            if kind not in reported_errors:
+                reported_errors.add(kind)
+                _track(record_issue(kind, message, source="agent", interview_id=interview_id))
+            if not finished.is_set():
+                record.end_reason = EndReason.TECHNICAL_FAILURE
+                logger.error("conversation_ended_by_provider", kind=kind)
+                finished.set()
+            return
         silence.model_failed(time.monotonic())
+        if "agent_error" in reported_errors:
+            return
+        reported_errors.add("agent_error")
         _track(
             record_issue(
                 "agent_error",
-                str(error),
+                message,
                 severity="error" if not getattr(error, "recoverable", True) else "warning",
                 source="agent",
                 interview_id=interview_id,
@@ -482,8 +514,7 @@ async def conduct(
     def _on_agent_state(event: Any) -> None:
         state = str(getattr(event, "new_state", ""))
         silence.agent_state(state, time.monotonic())
-        if state == "speaking":
-            agent.interviewer_spoke()
+        agent.interviewer_state(state)
         presence = {"speaking": "speaking", "listening": "listening", "thinking": "listening"}.get(
             state, "idle"
         )

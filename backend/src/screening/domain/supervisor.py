@@ -88,6 +88,17 @@ class Supervisor:
         question is skipped if what remains would not let it be answered
         properly, and the candidate's own questions are never shed.
         """
+        topic = self.peek(elapsed_s)
+        if topic is None:
+            self._current = None
+            return None
+        self.issued.append(topic.question_id)
+        self._current = topic
+        self._current_started_s = elapsed_s
+        return topic
+
+    def peek(self, elapsed_s: int) -> Topic | None:
+        """What ``next_topic`` would return, without issuing it."""
         remaining = self.remaining_seconds(elapsed_s)
 
         for section_index, section in enumerate(self.blueprint.sections):
@@ -103,7 +114,7 @@ class Supervisor:
                     if question.priority is Priority.OPTIONAL and too_tight:
                         continue
 
-                topic = _topic_from(
+                return _topic_from(
                     question,
                     section_id=section.id,
                     section_index=section_index,
@@ -111,12 +122,6 @@ class Supervisor:
                     total_sections=len(self.blueprint.sections),
                     is_candidate_questions=is_theirs,
                 )
-                self.issued.append(question.id)
-                self._current = topic
-                self._current_started_s = elapsed_s
-                return topic
-
-        self._current = None
         return None
 
     def uncovered_questions(self) -> list[str]:

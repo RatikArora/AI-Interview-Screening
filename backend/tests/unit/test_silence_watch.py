@@ -60,3 +60,15 @@ def test_recovers_quickly_after_the_model_fails() -> None:
     watch.agent_state("speaking", 13.0)
     watch.agent_state("listening", 18.0)
     assert watch.due(25.0) is None
+
+
+def test_a_failing_model_is_not_hammered() -> None:
+    watch = _after_question()
+    asked = 0
+    now = 10.0
+    while now < 300.0:
+        watch.model_failed(now)
+        if watch.due(now) is not None:
+            asked += 1
+        now += 1.0
+    assert asked <= 4
