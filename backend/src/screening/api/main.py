@@ -26,6 +26,7 @@ from screening.core.config import settings
 from screening.core.errors import AppError
 from screening.core.logging import bind_context, clear_context, configure_logging, get_logger
 from screening.db.session import async_engine
+from screening.services.issues import record_issue
 
 logger = get_logger(__name__)
 
@@ -123,6 +124,7 @@ async def handle_app_error(_request: Request, exc: AppError) -> JSONResponse:
     """
     if exc.http_status >= 500:
         logger.error("request_failed", code=exc.code, message=exc.message, **exc.context)
+        await record_issue("server_error", f"{_request.url.path}: {exc.code}: {exc.message}")
     else:
         logger.info("request_rejected", code=exc.code, message=exc.message)
 
@@ -132,6 +134,17 @@ async def handle_app_error(_request: Request, exc: AppError) -> JSONResponse:
         else {"code": exc.code, "message": "Something went wrong on our side."}
     )
     return JSONResponse(status_code=exc.http_status, content=body)
+
+
+@app.exception_handler(Exception)
+async def handle_unexpected_error(request: Request, exc: Exception) -> JSONResponse:
+    """Anything nobody anticipated: logged, tracked, and never leaked."""
+    logger.exception("unhandled_error", path=request.url.path)
+    await record_issue("server_error", f"{request.url.path}: {type(exc).__name__}: {exc}")
+    return JSONResponse(
+        status_code=500,
+        content={"code": "internal_error", "message": "Something went wrong on our side."},
+    )
 
 
 @app.get("/health", tags=["ops"])

@@ -7,6 +7,7 @@
  * question four exists.
  */
 
+import { reportIssue } from "./issues";
 import {
   ConnectionQuality,
   ConnectionState,
@@ -180,6 +181,7 @@ export function useInterviewSession(
         joinTimer = window.setTimeout(() => {
           joinTimer = undefined;
           if (disposed) return;
+          reportIssue("interviewer_join_timeout", "interviewer did not join within 45s");
           setState((p) => ({
             ...p,
             phase: "ended",
@@ -202,6 +204,7 @@ export function useInterviewSession(
         setState((p) => ({ ...p, phase: "live" }));
       } catch (error) {
         if (disposed) return;
+        reportIssue("media_unavailable", error);
         setState((p) => ({
           ...p,
           phase: "ended",

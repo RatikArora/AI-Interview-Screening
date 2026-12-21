@@ -1,3 +1,4 @@
+import { installIssueReporting } from "./issues";
 import { lazy, Suspense, useEffect, useState } from "react";
 
 import { auth, type Recruiter } from "./api";
@@ -35,6 +36,10 @@ function useDarkTheme(): boolean {
 export function App() {
   const dark = useDarkTheme();
   const token = readInviteToken();
+
+  useEffect(() => {
+    installIssueReporting(token);
+  }, [token]);
 
   useEffect(() => {
     // The body sits behind the app during load and on overscroll; without this

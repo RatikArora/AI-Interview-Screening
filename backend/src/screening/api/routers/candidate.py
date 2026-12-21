@@ -20,6 +20,7 @@ from datetime import datetime
 
 import redis.asyncio as redis
 from fastapi import APIRouter, Depends, Request
+from pydantic import Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -41,6 +42,7 @@ from screening.services.interviews.invites import hash_token
 from screening.services.interviews.livekit import candidate_token, ensure_interviewer_dispatched
 from screening.services.interviews.loader import CONSENT_TEXT_VERSION
 from screening.services.interviews.status import JOINABLE, InterviewStatus
+from screening.services.issues import BROWSER_KINDS, record_issue
 
 logger = get_logger(__name__)
 
@@ -302,6 +304,55 @@ def _hash_ip(request: Request) -> str:
     return hashlib.sha256(salted.encode("utf-8")).hexdigest()
 
 
+class IssueRequest(StrictModel):
+    token: str = Field(max_length=200)
+    kind: str = Field(max_length=60)
+    message: str = Field(max_length=2000)
+
+
+ISSUE_RATE_LIMIT = 30
+
+
+@router.post("/issue", status_code=204)
+async def report_issue(request: IssueRequest, db: AsyncSession = Depends(get_session)) -> None:
+    """Something went wrong in the candidate's browser.
+
+    Accepted only for a token that belongs to a real interview, whatever its
+    state, since a failed join is exactly when a report matters most. Capped
+    per link, and an unknown token is dropped silently, so this cannot be used
+    to fill the table or to probe which tokens exist.
+    """
+    key = f"ratelimit:issue:{hash_token(request.token)}"
+    try:
+        redis_client = redis.from_url(settings.redis_url)
+        try:
+            attempts = await redis_client.incr(key)
+            if attempts == 1:
+                await redis_client.expire(key, JOIN_RATE_WINDOW_SECONDS)
+        finally:
+            await redis_client.aclose()
+        if attempts > ISSUE_RATE_LIMIT:
+            return
+    except Exception as exc:
+        logger.warning("rate_limit_unavailable", error=str(exc))
+
+    interview_id = (
+        await db.execute(
+            select(Interview.id).where(Interview.invite_token_hash == hash_token(request.token))
+        )
+    ).scalar_one_or_none()
+    if interview_id is None:
+        return
+    kind = request.kind if request.kind in BROWSER_KINDS else "browser_error"
+    await record_issue(
+        kind,
+        request.message,
+        severity="error",
+        source="browser",
+        interview_id=interview_id,
+    )
+
+
 class CopyRequest(StrictModel):
     token: str
 
@@ -398,6 +449,7 @@ async def join_interview(
         # The raw LiveKit error means nothing to a candidate. Their consent is
         # already on record, so a retry is all they need to do.
         logger.error("interviewer_dispatch_failed", interview_id=interview.id, error=str(exc))
+        await record_issue("interviewer_dispatch_failed", str(exc), interview_id=interview.id)
         raise InterviewerUnavailableError(
             "We couldn't start the interviewer just now. Please try again in a minute."
         ) from exc

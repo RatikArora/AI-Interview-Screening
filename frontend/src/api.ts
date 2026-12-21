@@ -120,6 +120,14 @@ export const candidate = {
   decline: (token: string, version: string) =>
     post<never>("/interview/consent", { token, version, accepted: false }),
   join: (token: string) => post<JoinResponse>("/interview/join", { token }),
+  /** Fire-and-forget: reporting a problem must never be able to cause one. */
+  reportIssue: async (token: string, kind: string, message: string): Promise<void> => {
+    try {
+      await post<void>("/interview/issue", { token, kind, message });
+    } catch {
+      /* swallowed on purpose */
+    }
+  },
   requestRecordingCopy: (token: string) =>
     post<{ status: string; message: string }>("/interview/recording-copy", { token }),
 };
@@ -381,6 +389,24 @@ export interface LLMErrorRow {
   at: string;
 }
 
+export interface ProviderStatus {
+  name: string;
+  state: "ok" | "failing" | "not_configured";
+  detail: string;
+}
+
+export interface IssueGroup {
+  kind: string;
+  title: string;
+  severity: "error" | "warning";
+  source: "backend" | "agent" | "browser";
+  message: string;
+  count: number;
+  first_seen: string;
+  last_seen: string;
+  interview_id: string | null;
+}
+
 export interface ListParams {
   limit?: number;
   offset?: number;
@@ -430,4 +456,9 @@ export const recruiter = {
   markCopySent: (id: string) => post<void>(`/recruiter/copy-requests/${id}/sent`),
   ops: (days: number) => call<OpsOverview>(`/recruiter/ops?days=${days}`),
   opsLlmErrors: (days: number) => call<LLMErrorRow[]>(`/recruiter/ops/llm-errors?days=${days}`),
+  opsIssues: (days: number) => call<IssueGroup[]>(`/recruiter/ops/issues?days=${days}`),
+  opsProviders: (refresh = false) =>
+    call<ProviderStatus[]>(`/recruiter/ops/providers${refresh ? "?refresh=true" : ""}`),
+  reportIssue: (kind: string, message: string) =>
+    post<void>("/recruiter/ops/issues/report", { kind, message }),
 };

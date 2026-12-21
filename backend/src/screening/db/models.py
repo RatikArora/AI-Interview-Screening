@@ -343,6 +343,32 @@ class LLMCall(Base, UUIDPrimaryKeyMixin):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
 
 
+class Issue(Base, UUIDPrimaryKeyMixin):
+    """One row per thing that went wrong, from the backend, the agent or a browser.
+
+    Append-only and deliberately small: the Operations page groups rows by kind
+    and message, so a failure that repeats shows once with a count rather than
+    burying everything else.
+    """
+
+    __tablename__ = "issues"
+    __table_args__ = (
+        Index("ix_issues_kind_created", "kind", "created_at"),
+        CheckConstraint("severity IN ('error', 'warning')", name="ck_issues_severity"),
+        CheckConstraint("source IN ('backend', 'agent', 'browser')", name="ck_issues_source"),
+    )
+
+    kind: Mapped[str] = mapped_column(String(60))
+    severity: Mapped[str] = mapped_column(String(10))
+    source: Mapped[str] = mapped_column(String(10))
+    message: Mapped[str] = mapped_column(Text)
+    interview_id: Mapped[str | None] = mapped_column(
+        ForeignKey("interviews.id", ondelete="SET NULL"), index=True
+    )
+    detail: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+
+
 class AuditLog(Base, UUIDPrimaryKeyMixin):
     """Who did what to which candidate's data.
 
@@ -386,6 +412,7 @@ __all__ = [
     "IdempotencyRecord",
     "Interview",
     "InterviewEventRow",
+    "Issue",
     "LLMCall",
     "Recruiter",
     "Report",

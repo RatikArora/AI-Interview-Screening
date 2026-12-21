@@ -43,6 +43,7 @@ from screening.realtime.session import Clock, InterviewRecord
 from screening.schemas.blueprint import InterviewBlueprint
 from screening.schemas.profile import RoleSpec
 from screening.schemas.transcript import EventType, InterviewEvent, Speaker, TurnKind
+from screening.services.issues import record_issue
 
 logger = get_logger(__name__)
 
@@ -315,6 +316,27 @@ async def conduct(
         },
     )
 
+    def _track(coro: Any) -> None:
+        task = asyncio.create_task(coro)
+        presence_tasks.add(task)
+        task.add_done_callback(presence_tasks.discard)
+
+    @session.on("error")
+    def _on_session_error(event: Any) -> None:
+        # Model and pipeline errors the SDK recovers from, such as a reply that
+        # timed out. Each one is dead air for the candidate, so it is tracked.
+        error = getattr(event, "error", event)
+        logger.warning("agent_error", error=str(error)[:300])
+        _track(
+            record_issue(
+                "agent_error",
+                str(error),
+                severity="error" if not getattr(error, "recoverable", True) else "warning",
+                source="agent",
+                interview_id=interview_id,
+            )
+        )
+
     @session.on("conversation_item_added")
     def _on_item(event: ConversationItemAddedEvent) -> None:
         # Both sides of the conversation, as the model actually heard and said
@@ -365,6 +387,16 @@ async def conduct(
         if record.end_reason is None:
             record.end_reason = EndReason.CANDIDATE_LEFT
         finished.set()
+        _track(
+            record_issue(
+                "candidate_left",
+                f"The candidate left and did not return within "
+                f"{CANDIDATE_LEFT_GRACE_SECONDS:.0f}s.",
+                severity="warning",
+                source="agent",
+                interview_id=interview_id,
+            )
+        )
 
     @context.room.on("participant_disconnected")
     def _on_participant_left(participant: Any) -> None:
@@ -459,6 +491,13 @@ async def conduct(
     except TimeoutError:
         logger.warning("conversation_hard_timeout")
         record.end_reason = EndReason.TIME_EXPIRED
+        await record_issue(
+            "conversation_hard_timeout",
+            "The interview ran past its hard limit without finishing.",
+            severity="warning",
+            source="agent",
+            interview_id=interview_id,
+        )
     finally:
         # `aclose` force-interrupts whatever is playing. Since `finish_interview`
         # arrives in the same turn as the goodbye, closing straight away cut the
@@ -470,6 +509,13 @@ async def conduct(
             await asyncio.wait_for(session.drain(), timeout=GOODBYE_DRAIN_SECONDS)
         except TimeoutError, RuntimeError:
             logger.warning("goodbye_not_drained")
+            await record_issue(
+                "goodbye_not_drained",
+                "The closing sentence did not finish playing before the call closed.",
+                severity="warning",
+                source="agent",
+                interview_id=interview_id,
+            )
         await channel.status("ended")
         await session.aclose()
 

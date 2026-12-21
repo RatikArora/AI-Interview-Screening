@@ -49,6 +49,7 @@ from screening.schemas.transcript import (
 from screening.services import idempotency
 from screening.services.analysis import AnalysisInput, AnalysisResult, analyse_interview
 from screening.services.interviews.status import InterviewStatus, ensure_transition
+from screening.services.issues import record_issue
 from screening.services.preparation import PreparationInput, prepare_interview
 
 # Bound to our Celery app rather than declared with @shared_task. shared_task
@@ -143,6 +144,11 @@ def prepare_interview_task(self: Task, interview_id: str) -> dict[str, object]:
         result = asyncio.run(prepare_interview(request, budget=budget))
     except Exception as exc:
         logger.exception("preparation_failed", interview_id=interview_id)
+        asyncio.run(
+            record_issue(
+                "preparation_failed", f"{type(exc).__name__}: {exc}", interview_id=interview_id
+            )
+        )
         with sync_session_scope() as db:
             interview, _, _ = _load(db, interview_id)
             interview.status = ensure_transition(interview.status, InterviewStatus.FAILED)
@@ -216,6 +222,11 @@ def analyse_interview_task(self: Task, interview_id: str) -> dict[str, object]:
         # console can only show as "analysing" — forever, with nothing to read
         # and nothing to retry.
         logger.exception("analysis_failed", interview_id=interview_id)
+        asyncio.run(
+            record_issue(
+                "analysis_failed", f"{type(exc).__name__}: {exc}", interview_id=interview_id
+            )
+        )
         with sync_session_scope() as db:
             interview, _, _ = _load(db, interview_id)
             interview.analysis_error = f"{type(exc).__name__}: {exc}"[:2000]
@@ -285,8 +296,13 @@ def deep_analyse_interview_task(self: Task, interview_id: str) -> dict[str, obje
     )
     try:
         result = asyncio.run(analyse_interview(request, budget=budget, deep=True))
-    except Exception:
+    except Exception as exc:
         logger.exception("deep_analysis_failed", interview_id=interview_id)
+        asyncio.run(
+            record_issue(
+                "analysis_failed", f"{type(exc).__name__}: {exc}", interview_id=interview_id
+            )
+        )
         with sync_session_scope() as db:
             db.add_all(_record_rows(interview_id, budget.records))
         raise

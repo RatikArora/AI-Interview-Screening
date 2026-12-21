@@ -3,6 +3,8 @@ import { useCallback, useEffect, useState } from "react";
 import {
   ApiError,
   recruiter,
+  type IssueGroup,
+  type ProviderStatus,
   type LLMErrorRow,
   type ModelStat,
   type OpsOverview,
@@ -32,17 +34,24 @@ export function Ops() {
   const [days, setDays] = useState(7);
   const [data, setData] = useState<OpsOverview | null>(null);
   const [llmErrors, setLlmErrors] = useState<LLMErrorRow[]>([]);
+  const [issues, setIssues] = useState<IssueGroup[]>([]);
+  const [providers, setProviders] = useState<ProviderStatus[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [showErrors, setShowErrors] = useState(false);
 
   const refresh = useCallback(async () => {
     try {
-      const [overview, errors] = await Promise.all([
+      const [overview, errors, issueGroups, health] = await Promise.all([
         recruiter.ops(days),
         recruiter.opsLlmErrors(days),
+        recruiter.opsIssues(days),
+        // Cached server-side for five minutes, so polling this is cheap.
+        recruiter.opsProviders().catch(() => null),
       ]);
       setData(overview);
       setLlmErrors(errors);
+      setIssues(issueGroups);
+      if (health) setProviders(health);
       setError(null);
     } catch (caught) {
       setError(caught instanceof ApiError ? caught.detail : "Could not load operations data.");
@@ -128,6 +137,14 @@ export function Ops() {
               alarm={suspect.length > 0}
             />
           </div>
+
+          <Section title="Keys and services">
+            <ProviderStrip rows={providers} />
+          </Section>
+
+          <Section title={`Issues (${issues.length})`}>
+            <IssueList rows={issues} />
+          </Section>
 
           <Section title="Pipeline">
             <div style={{ display: "flex", gap: 28, flexWrap: "wrap", paddingTop: 14 }}>
@@ -431,4 +448,123 @@ function Section({ title, children }: { title: string; children: React.ReactNode
 
 function Empty({ children }: { children: React.ReactNode }) {
   return <div style={{ padding: "20px 0", fontSize: 13, color: "var(--muted)" }}>{children}</div>;
+}
+
+function ago(iso: string): string {
+  const seconds = Math.max(0, Math.round((Date.now() - new Date(iso).getTime()) / 1000));
+  if (seconds < 60) return "just now";
+  const minutes = Math.floor(seconds / 60);
+  if (minutes < 60) return `${minutes}m ago`;
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) return `${hours}h ago`;
+  return `${Math.floor(hours / 24)}d ago`;
+}
+
+function IssueList({ rows }: { rows: IssueGroup[] }) {
+  const [open, setOpen] = useState<string | null>(null);
+  if (rows.length === 0) return <Empty>No issues in this period</Empty>;
+  return (
+    <>
+      {rows.map((row) => {
+        const key = `${row.kind}-${row.source}-${row.interview_id ?? ""}`;
+        const expanded = open === key;
+        return (
+          <div
+            key={key}
+            onClick={() => setOpen(expanded ? null : key)}
+            title={row.message}
+            style={{ padding: "12px 0", borderBottom: "1px solid var(--line)", cursor: "pointer" }}
+          >
+            <div style={{ display: "flex", gap: 10, alignItems: "baseline" }}>
+              <span
+                role="img"
+                aria-label={row.severity}
+                style={{
+                  width: 8,
+                  height: 8,
+                  borderRadius: "50%",
+                  flex: "none",
+                  alignSelf: "center",
+                  background: row.severity === "error" ? "#d64545" : "#e0a030",
+                }}
+              />
+              <span style={{ fontSize: 14, fontWeight: 600 }}>{row.title}</span>
+              <span
+                style={{
+                  fontSize: 10,
+                  letterSpacing: ".12em",
+                  textTransform: "uppercase",
+                  color: "var(--muted)",
+                }}
+              >
+                {row.source}
+              </span>
+              <span style={{ fontSize: 12, color: "var(--muted)" }}>×{row.count}</span>
+              <span
+                title={new Date(row.last_seen).toLocaleString()}
+                style={{ fontSize: 12, color: "var(--muted)", marginLeft: "auto" }}
+              >
+                {ago(row.last_seen)}
+              </span>
+            </div>
+            <div
+              style={{
+                marginTop: 4,
+                fontSize: 12,
+                color: "var(--muted)",
+                wordBreak: "break-word",
+                ...(expanded
+                  ? { whiteSpace: "pre-wrap" }
+                  : { whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }),
+              }}
+            >
+              {row.message}
+            </div>
+          </div>
+        );
+      })}
+    </>
+  );
+}
+
+
+/**
+ * One tile per key or service the product depends on. A revoked or expired key
+ * shows here before an interview has a chance to fail on it.
+ */
+function ProviderStrip({ rows }: { rows: ProviderStatus[] | null }) {
+  if (rows === null) return <Empty>Checking keys…</Empty>;
+  const label = { ok: "Working", failing: "Failing", not_configured: "Not set" } as const;
+  // Same shape as the metrics row above: a value over a muted label, with the
+  // accent colour reserved for what needs attention.
+  return (
+    <div style={{ display: "flex", gap: 34, flexWrap: "wrap" }}>
+      {rows.map((row) => (
+        <div key={row.name} title={row.detail} style={{ minWidth: 0, maxWidth: 320 }}>
+          <div
+            style={{
+              fontSize: 26,
+              letterSpacing: "-.02em",
+              color: row.state === "ok" ? "var(--ink)" : "var(--accent)",
+            }}
+          >
+            {label[row.state]}
+          </div>
+          <div style={{ fontSize: 12, color: "var(--muted)" }}>{row.name}</div>
+          {row.state !== "ok" && (
+            <div
+              style={{
+                fontSize: 12,
+                color: "var(--muted)",
+                marginTop: 4,
+                overflowWrap: "anywhere",
+              }}
+            >
+              {row.detail}
+            </div>
+          )}
+        </div>
+      ))}
+    </div>
+  );
 }

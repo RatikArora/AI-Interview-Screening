@@ -6,6 +6,8 @@
  * candidate is about to be interviewed on.
  */
 
+import { reportIssue } from "./issues";
+
 export interface LevelMeter {
   /** Current loudness, 0..1, smoothed only by the caller. */
   level(): number;
@@ -95,6 +97,7 @@ export async function requestDevices(): Promise<DeviceCheck> {
           audioError instanceof Error ? audioError.message : "device access refused",
         );
       }
+      reportIssue("media_unavailable", audioError);
       throw new MicrophoneUnavailable(
         "We can't reach your microphone — check it isn't in use by another app, then reload.",
       );

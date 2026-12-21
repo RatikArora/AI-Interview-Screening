@@ -121,6 +121,14 @@ async def start_recording(
             error=str(exc),
             hint="LiveKit egress is not running, or the storage bucket is unreachable",
         )
+        from screening.services.issues import record_issue
+
+        await record_issue(
+            "recording_start_failed",
+            f"{exc} (egress not running, or storage unreachable)",
+            source="agent",
+            interview_id=interview_id,
+        )
         return None
     finally:
         await client.aclose()

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 
 import { ApiError, candidate, type ConsentTerms, type InterviewStatus } from "../api";
 import { useInterviewSession } from "../live";
+import { reportIssue } from "../issues";
 import { isSupported, MicrophoneUnavailable, PermissionDenied, requestDevices, stopStream, type DeviceCheck } from "../media";
 import { Notice } from "../ui";
 import { Declined, Ended, Reconnecting } from "./Interstitials";
@@ -94,7 +95,10 @@ export function Candidate({ token, dark }: { token: string; dark: boolean }) {
     setConsentError(null);
     try {
       await candidate.accept(token, terms.version);
-      const joined = await candidate.join(token);
+      const joined = await candidate.join(token).catch((error: unknown) => {
+        reportIssue("join_failed", error);
+        throw error;
+      });
       setConnection({ url: joined.livekit_url, token: joined.token });
       setScreen("live");
     } catch (error) {

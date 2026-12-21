@@ -47,6 +47,8 @@ from screening.services.interviews.invite_email import compose as compose_invite
 from screening.services.interviews.invite_email import expires_in_days as invite_expires_in_days
 from screening.services.interviews.invites import candidate_url, expiry_from_now, mint_token
 from screening.services.interviews.status import InterviewStatus, ensure_transition
+from screening.services.issues import CONSOLE_KINDS, grouped_issues, record_issue
+from screening.services.provider_health import provider_health
 from screening.services.roles import SOURCE, fetch_postings, import_postings
 from screening.services.storage import PLAYBACK_URL_TTL_SECONDS, list_recordings, playback_url
 from screening.workers.tasks import (
@@ -1567,6 +1569,75 @@ async def ops_llm_errors(
         )
         for call in rows
     ]
+
+
+class IssueGroup(StrictModel):
+    kind: str
+    title: str
+    severity: Literal["error", "warning"]
+    source: Literal["backend", "agent", "browser"]
+    message: str
+    count: int
+    first_seen: datetime
+    last_seen: datetime
+    interview_id: str | None
+
+
+_SOURCES: dict[str, Literal["backend", "agent", "browser"]] = {
+    "backend": "backend",
+    "agent": "agent",
+    "browser": "browser",
+}
+
+
+@router.get("/ops/issues", response_model=list[IssueGroup])
+async def ops_issues(
+    db: AsyncSession = Depends(get_session),
+    days: int = Query(default=7, ge=1, le=90),
+) -> list[IssueGroup]:
+    """Everything that went wrong, grouped by what and why, newest first."""
+    groups = await grouped_issues(db, days=days)
+    return [
+        IssueGroup(
+            kind=group.kind,
+            title=group.title,
+            severity="warning" if group.severity == "warning" else "error",
+            source=_SOURCES.get(group.source, "browser"),
+            message=group.message,
+            count=group.count,
+            first_seen=group.first_seen,
+            last_seen=group.last_seen,
+            interview_id=group.interview_id,
+        )
+        for group in groups
+    ]
+
+
+class ProviderStatus(StrictModel):
+    name: str
+    state: Literal["ok", "failing", "not_configured"]
+    detail: str
+
+
+@router.get("/ops/providers", response_model=list[ProviderStatus])
+async def ops_providers(refresh: bool = Query(default=False)) -> list[ProviderStatus]:
+    """Whether each API key and service this deployment depends on works now."""
+    return [
+        ProviderStatus(name=item.name, state=item.state, detail=item.detail)
+        for item in await provider_health(refresh=refresh)
+    ]
+
+
+class IssueReport(StrictModel):
+    kind: str = Field(max_length=60)
+    message: str = Field(max_length=2000)
+
+
+@router.post("/ops/issues/report", status_code=204)
+async def report_console_issue(body: IssueReport) -> None:
+    """An error the recruiter console caught in the browser."""
+    kind = body.kind if body.kind in CONSOLE_KINDS else "console_error"
+    await record_issue(kind, body.message, source="browser")
 
 
 __all__ = ["router"]

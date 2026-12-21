@@ -21,6 +21,7 @@ from screening.llm.base import CallRecord, CostBudget
 from screening.llm.models import DEFAULT_MAX_OUTPUT_TOKENS, Tier, resolve
 from screening.llm.pricing import estimate_cost_usd, price_for
 from screening.llm.providers import provider_for
+from screening.services.issues import classify_provider_error, record_issue
 
 logger = get_logger(__name__)
 
@@ -144,6 +145,11 @@ async def generate_structured[T: BaseModel](
             if not _is_transient(exc) or attempt == MAX_ATTEMPTS:
                 record.status = "provider_error"
                 record.error = last_error
+                await record_issue(
+                    classify_provider_error(last_error),
+                    f"{provider.name} / {model} ({purpose}): {last_error}",
+                    detail={"purpose": purpose, "model": model, "attempts": attempt},
+                )
                 raise
             logger.warning(
                 "llm_call_transient_failure",
@@ -174,6 +180,12 @@ async def generate_structured[T: BaseModel](
                 attempt=attempt,
                 error=last_error[:300],
             )
+            await record_issue(
+                "llm_output_invalid",
+                f"{purpose} on {model}: the model's JSON did not match the schema",
+                severity="warning",
+                detail={"attempt": attempt, "error": last_error[:500]},
+            )
             if attempt == MAX_ATTEMPTS:
                 break
             # Show the model exactly what it produced and exactly what broke.
@@ -197,6 +209,11 @@ async def generate_structured[T: BaseModel](
 
     record.status = "schema_error"
     record.error = last_error
+    await record_issue(
+        "llm_output_rejected",
+        f"{purpose} on {model}: output failed validation after {MAX_ATTEMPTS} attempts",
+        detail={"error": (last_error or "")[:500]},
+    )
     raise LLMSchemaError(
         f"{purpose}: model output failed validation after {MAX_ATTEMPTS} attempts",
         model=model,
@@ -224,13 +241,23 @@ async def generate_text(
     )
     budget.records.append(record)
     budget.check()
-    completion = await provider.complete(
-        model=model,
-        system=system,
-        user=user,
-        max_output_tokens=max_output_tokens,
-        temperature=temperature,
-    )
+    try:
+        completion = await provider.complete(
+            model=model,
+            system=system,
+            user=user,
+            max_output_tokens=max_output_tokens,
+            temperature=temperature,
+        )
+    except LLMError as exc:
+        record.status = "provider_error"
+        record.error = str(exc)
+        await record_issue(
+            classify_provider_error(str(exc)),
+            f"{provider.name} / {model} ({purpose}): {exc}",
+            detail={"purpose": purpose, "model": model},
+        )
+        raise
     cost = estimate_cost_usd(model, completion.input_tokens, completion.output_tokens)
     budget.charge(cost)
     record.input_tokens = completion.input_tokens
