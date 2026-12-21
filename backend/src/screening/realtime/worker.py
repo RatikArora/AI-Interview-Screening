@@ -43,7 +43,10 @@ def prewarm(process: JobProcess) -> None:
     Silero takes a noticeable moment to initialise; paying that on the first
     candidate's connection would show up as dead air at the worst moment.
     """
-    process.userdata["vad"] = silero.VAD.load()
+    # 0.8 s of silence before speech counts as ended (default 0.55): a slow or
+    # thoughtful speaker pauses between phrases, and the interviewer must not
+    # treat that breath as the end of their answer.
+    process.userdata["vad"] = silero.VAD.load(min_silence_duration=0.8)
 
 
 # Credentials are passed explicitly rather than left to the SDK's own

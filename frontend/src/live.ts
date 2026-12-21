@@ -121,6 +121,16 @@ export function useInterviewSession(
 
     const decoder = new TextDecoder();
 
+    // If the interviewer never joins, the candidate would wait in silence
+    // forever. Started on connect; cleared by the first sign of the interviewer.
+    let joinTimer: number | undefined;
+    const clearJoinTimer = () => {
+      if (joinTimer !== undefined) {
+        window.clearTimeout(joinTimer);
+        joinTimer = undefined;
+      }
+    };
+
     room
       .on(RoomEvent.DataReceived, (payload: Uint8Array, _participant, _kind, topic?: string) => {
         if (topic !== TOPIC) return;
@@ -130,10 +140,12 @@ export function useInterviewSession(
         } catch {
           return;
         }
+        clearJoinTimer();
         setState((previous) => reduce(previous, message));
       })
       .on(RoomEvent.TrackSubscribed, (track) => {
         if (track.kind !== Track.Kind.Audio) return;
+        clearJoinTimer();
         // Attaching is what plays it. Without this the interviewer is silent.
         const element = track.attach();
         element.autoplay = true;
@@ -152,7 +164,10 @@ export function useInterviewSession(
       })
       .on(RoomEvent.Reconnecting, () => setState((p) => ({ ...p, phase: "reconnecting" })))
       .on(RoomEvent.Reconnected, () => setState((p) => ({ ...p, phase: "live" })))
-      .on(RoomEvent.Disconnected, () => setState((p) => ({ ...p, phase: "ended" })))
+      .on(RoomEvent.Disconnected, () => {
+        clearJoinTimer();
+        setState((p) => ({ ...p, phase: "ended" }));
+      })
       .on(RoomEvent.ConnectionQualityChanged, (quality, participant) => {
         if (participant?.identity !== room.localParticipant.identity) return;
         setState((p) => ({ ...p, connectionPoor: quality === ConnectionQuality.Poor }));
@@ -162,6 +177,15 @@ export function useInterviewSession(
       try {
         await room.connect(connection.url, connection.token);
         if (disposed) return;
+        joinTimer = window.setTimeout(() => {
+          joinTimer = undefined;
+          if (disposed) return;
+          setState((p) => ({
+            ...p,
+            phase: "ended",
+            error: "The interviewer couldn't join. Please reload the page to try again.",
+          }));
+        }, 45_000);
 
         // Permission was granted on the pre-flight screen, so these do not
         // prompt again — they publish the same devices the candidate checked.
@@ -193,6 +217,7 @@ export function useInterviewSession(
 
     return () => {
       disposed = true;
+      clearJoinTimer();
       window.clearInterval(sampler.current);
       meters.current.env?.close();
       meters.current.mic?.close();

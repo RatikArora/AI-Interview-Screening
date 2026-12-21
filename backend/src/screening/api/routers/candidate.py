@@ -24,7 +24,13 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from screening.core.config import settings
-from screening.core.errors import ConsentRequiredError, InviteError, RateLimitError
+from screening.core.errors import (
+    ConsentRequiredError,
+    InterviewerUnavailableError,
+    InviteError,
+    RateLimitError,
+    RealtimeError,
+)
 from screening.core.logging import get_logger
 from screening.db.models import Candidate, Interview, Role
 from screening.db.session import get_session
@@ -45,7 +51,7 @@ _REJECTED = "This interview link is not valid. Please ask your recruiter for a n
 
 # Generous: a real candidate joins once, or a handful of times across a
 # reconnect. This only stops a loop.
-JOIN_RATE_LIMIT = 20
+JOIN_RATE_LIMIT = 60
 JOIN_RATE_WINDOW_SECONDS = 60
 
 
@@ -246,9 +252,18 @@ async def record_consent(
         # the interview is only really abandoned when the invite lapses or the
         # recruiter closes it. A decline that cannot be undone turns a stray
         # click into a lost candidate.
-        interview.end_reason = EndReason.CONSENT_DECLINED.value
-        await db.commit()
-        logger.info("consent_declined_preflight", interview_id=interview.id)
+        # Never over a running interview or one already consented to: a stale
+        # tab, a double click, or a browser permission error on rejoin would
+        # otherwise file a live interview as a refusal.
+        if (
+            interview.status != InterviewStatus.IN_PROGRESS.value
+            and interview.consent_granted_at is None
+        ):
+            interview.end_reason = EndReason.CONSENT_DECLINED.value
+            await db.commit()
+            logger.info("consent_declined_preflight", interview_id=interview.id)
+        else:
+            logger.info("consent_decline_ignored", interview_id=interview.id)
         raise ConsentRequiredError(
             "Thanks for letting us know. Nothing was recorded. You can come back "
             "to this screen if you change your mind, or your recruiter will "
@@ -377,7 +392,15 @@ async def join_interview(
         raise InviteError(_REJECTED)
     candidate, role = row
 
-    room = await ensure_interviewer_dispatched(interview.id)
+    try:
+        room = await ensure_interviewer_dispatched(interview.id)
+    except RealtimeError as exc:
+        # The raw LiveKit error means nothing to a candidate. Their consent is
+        # already on record, so a retry is all they need to do.
+        logger.error("interviewer_dispatch_failed", interview_id=interview.id, error=str(exc))
+        raise InterviewerUnavailableError(
+            "We couldn't start the interviewer just now. Please try again in a minute."
+        ) from exc
     interview.livekit_room = room
     if interview.invite_consumed_at is None:
         interview.invite_consumed_at = utc_now()

@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 
 import { ApiError, candidate, type ConsentTerms, type InterviewStatus } from "../api";
 import { useInterviewSession } from "../live";
-import { isSupported, PermissionDenied, requestDevices, stopStream, type DeviceCheck } from "../media";
+import { isSupported, MicrophoneUnavailable, PermissionDenied, requestDevices, stopStream, type DeviceCheck } from "../media";
 import { Notice } from "../ui";
 import { Declined, Ended, Reconnecting } from "./Interstitials";
 import { Live } from "./Live";
@@ -77,6 +77,11 @@ export function Candidate({ token, dark }: { token: string; dark: boolean }) {
         // never appearing.
         void candidate.decline(token, terms?.version ?? "").catch(() => undefined);
         setScreen("declined");
+        return;
+      }
+      if (error instanceof MicrophoneUnavailable) {
+        // A device problem, not a decision: nothing is recorded as a decline.
+        setConsentError(error.message);
         return;
       }
       throw error;
@@ -154,6 +159,9 @@ export function Candidate({ token, dark }: { token: string; dark: boolean }) {
           }}
         />
       );
+    }
+    if (session.phase === "ended" && session.error) {
+      return <Notice kicker="AI Interview Screening" title={session.error} />;
     }
     if (session.phase === "ended") {
       return <Ended onRequestCopy={requestCopy} />;

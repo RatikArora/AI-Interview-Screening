@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 import {
   ApiError,
@@ -76,9 +76,29 @@ export function Console({ me, onSignedOut }: { me: Recruiter; onSignedOut: () =>
     return () => window.clearInterval(id);
   }, [refresh]);
 
+  // Minting a link revokes the previous one (only its hash is stored, so it
+  // cannot be shown again). Re-show a link minted in this tab instead of
+  // silently killing the one the candidate may already have, and ask before
+  // replacing one minted elsewhere.
+  const minted = useRef(new Map<string, InviteMinted>());
   const sendLink = async (row: InterviewListItem) => {
+    const known = minted.current.get(row.interview_id);
+    if (known) {
+      setInvite(known);
+      return;
+    }
+    if (
+      row.invite_sent &&
+      !window.confirm(
+        "A link was already issued for this interview. Issue a new one? The previous link will stop working.",
+      )
+    ) {
+      return;
+    }
     try {
-      setInvite(await recruiter.invite(row.interview_id));
+      const fresh = await recruiter.invite(row.interview_id);
+      minted.current.set(row.interview_id, fresh);
+      setInvite(fresh);
       void refresh();
     } catch (caught) {
       setError(caught instanceof ApiError ? caught.detail : "Could not mint an invite link.");

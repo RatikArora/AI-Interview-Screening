@@ -94,7 +94,10 @@ INTERRUPTION: InterruptionOptions = {
     # Above the 0.5 default: a candidate's real interjection runs longer than
     # this, while the throat-clear and the "mm-hm" that were killing sentences
     # do not.
-    "min_duration": 0.7,
+    # Lowered from 0.7: when the candidate starts talking, the interviewer
+    # should go quiet quickly. A false trigger (a cough, a door) is no longer
+    # costly because playback pauses and resumes rather than being cut.
+    "min_duration": 0.5,
     "resume_false_interruption": True,
     "false_interruption_timeout": 2.0,
 }
@@ -108,11 +111,20 @@ INTERRUPTION: InterruptionOptions = {
 # Tunable on purpose — a real room, a real mic and a real speaker are not the
 # ideal ones. Raise `max_delay` if candidates are being cut off while thinking;
 # lower it if the interviewer feels slow to come back.
-ENDPOINTING: EndpointingOptions = {"min_delay": 0.4, "max_delay": 4.0}
+#
+# Generous on purpose: a candidate thinking aloud pauses mid-answer, and a slow
+# speaker should never be talked over. min_delay is the wait even when the
+# end-of-turn model is confident; max_delay is the ceiling when it is unsure.
+ENDPOINTING: EndpointingOptions = {"min_delay": 0.8, "max_delay": 6.0}
 
 # A cap on how long we will wait for the goodbye to finish playing, not a
 # schedule. Only reached if the model keeps generating after it said it was done.
 GOODBYE_DRAIN_SECONDS = 30.0
+
+# How long a candidate may be gone before the interview is ended as left. Long
+# enough to ride out a dropped Wi-Fi connection, short enough that the report
+# is not held up.
+CANDIDATE_LEFT_GRACE_SECONDS = 30.0
 
 _FOCUS_EVENTS = {
     Inbound.FOCUS_LOST: EventType.FOCUS_LOST,
@@ -338,6 +350,35 @@ async def conduct(
         for model_usage in getattr(event.usage, "model_usage", ()):
             record.live_usage = _usage_of(model_usage)
         logger.info("realtime_usage", usage=str(event.usage)[:400])
+
+    # A candidate who closes the tab or clicks Leave used to leave the
+    # interviewer talking to an empty room until the hard timeout, and if the
+    # job was cancelled first, the transcript never reached Postgres. Ending on
+    # departure, after a grace period for a dropped connection to come back,
+    # sends the interview down the normal path: drain, persist, report.
+    departure: dict[str, asyncio.TimerHandle] = {}
+
+    def _end_after_departure() -> None:
+        if finished.is_set():
+            return
+        logger.info("candidate_left", grace_seconds=CANDIDATE_LEFT_GRACE_SECONDS)
+        if record.end_reason is None:
+            record.end_reason = EndReason.CANDIDATE_LEFT
+        finished.set()
+
+    @context.room.on("participant_disconnected")
+    def _on_participant_left(participant: Any) -> None:
+        if context.room.remote_participants or "timer" in departure:
+            return
+        departure["timer"] = asyncio.get_event_loop().call_later(
+            CANDIDATE_LEFT_GRACE_SECONDS, _end_after_departure
+        )
+
+    @context.room.on("participant_connected")
+    def _on_participant_back(participant: Any) -> None:
+        timer = departure.pop("timer", None)
+        if timer is not None:
+            timer.cancel()
 
     @context.room.on("data_received")
     def _on_candidate_message(packet: Any) -> None:

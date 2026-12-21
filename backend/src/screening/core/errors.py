@@ -144,6 +144,12 @@ class RealtimeError(AppError):
     public = False
 
 
+class InterviewerUnavailableError(RealtimeError):
+    """The interviewer could not be started; safe to show the candidate."""
+
+    public = True
+
+
 class StorageError(AppError):
     code = "storage_error"
     http_status = 502

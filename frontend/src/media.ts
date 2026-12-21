@@ -54,29 +54,57 @@ export interface DeviceCheck {
 
 export class PermissionDenied extends Error {}
 
+/** Audio could not be opened for a reason other than the candidate refusing. */
+export class MicrophoneUnavailable extends Error {}
+
+function errorName(error: unknown): string {
+  return error instanceof Error || (typeof DOMException !== "undefined" && error instanceof DOMException)
+    ? (error as Error).name
+    : "";
+}
+
+const AUDIO_CONSTRAINTS = { echoCancellation: true, noiseSuppression: true };
+
 /**
  * Ask for both devices at once.
  *
  * One prompt rather than two: a candidate who is asked twice tends to read the
- * second as something having gone wrong. A refusal here is not an error state
- * in the product sense — it routes to the declined screen, same as saying no
- * to the consent notice, because it means the same thing.
+ * second as something having gone wrong. Only a genuine refusal
+ * (NotAllowedError / SecurityError) is a decline. A missing or busy camera
+ * falls back to audio-only, since the interview is voice-first; if audio
+ * itself cannot be opened that is a device problem, never a decline.
  */
 export async function requestDevices(): Promise<DeviceCheck> {
   let stream: MediaStream;
   try {
     stream = await navigator.mediaDevices.getUserMedia({
-      audio: { echoCancellation: true, noiseSuppression: true },
+      audio: AUDIO_CONSTRAINTS,
       video: { width: { ideal: 640 }, height: { ideal: 480 } },
     });
   } catch (error) {
-    throw new PermissionDenied(error instanceof Error ? error.message : "device access refused");
+    const name = errorName(error);
+    if (name === "NotAllowedError" || name === "SecurityError") {
+      throw new PermissionDenied(error instanceof Error ? error.message : "device access refused");
+    }
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({ audio: AUDIO_CONSTRAINTS });
+    } catch (audioError) {
+      const audioName = errorName(audioError);
+      if (audioName === "NotAllowedError" || audioName === "SecurityError") {
+        throw new PermissionDenied(
+          audioError instanceof Error ? audioError.message : "device access refused",
+        );
+      }
+      throw new MicrophoneUnavailable(
+        "We can't reach your microphone — check it isn't in use by another app, then reload.",
+      );
+    }
   }
 
   return {
     stream,
     microphoneLabel: stream.getAudioTracks()[0]?.label || "Microphone",
-    cameraLabel: stream.getVideoTracks()[0]?.label || "Camera",
+    cameraLabel: stream.getVideoTracks()[0]?.label || "No camera",
   };
 }
 
