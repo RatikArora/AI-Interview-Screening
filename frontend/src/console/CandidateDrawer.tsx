@@ -70,6 +70,9 @@ export function CandidateDrawer({
   const [reportPage, setReportPage] = useState<"standard" | "deep">("standard");
   const [transcript, setTranscript] = useState<Transcript | null>(null);
   const [recordings, setRecordings] = useState<Recordings | null>(null);
+  // Distinguishes "the store could not be reached" from "nothing was stored",
+  // which used to look identical: an empty section.
+  const [recordingsError, setRecordingsError] = useState(false);
   const [busy, setBusy] = useState(false);
   const [deepBusy, setDeepBusy] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
@@ -91,7 +94,16 @@ export function CandidateDrawer({
   // changed; they are now re-read only when the stage actually moves.
   const loadArtefacts = useCallback(() => {
     void recruiter.transcript(interviewId).then(setTranscript).catch(() => setTranscript(null));
-    void recruiter.recordings(interviewId).then(setRecordings).catch(() => setRecordings(null));
+    void recruiter
+      .recordings(interviewId)
+      .then((value) => {
+        setRecordings(value);
+        setRecordingsError(false);
+      })
+      .catch(() => {
+        setRecordings(null);
+        setRecordingsError(true);
+      });
     void recruiter
       .reports(interviewId)
       .then(setReports)
@@ -354,6 +366,16 @@ export function CandidateDrawer({
 
         {notice && (
           <div style={{ marginTop: 14, fontSize: 13, color: "var(--muted)" }}>{notice}</div>
+        )}
+
+        {recordingsError && (
+          <>
+            <Section title="Recording" />
+            <p style={{ fontSize: 14, color: "var(--muted)", textWrap: "pretty" }}>
+              Recordings could not be loaded: the storage service is unreachable. The transcript
+              below is unaffected. Try again once storage is back up.
+            </p>
+          </>
         )}
 
         {(transcript?.turns.length ?? 0) > 0 && recordings?.segments.length === 0 && (

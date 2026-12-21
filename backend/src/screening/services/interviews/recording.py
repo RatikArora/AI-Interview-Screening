@@ -113,7 +113,14 @@ async def start_recording(
             )
         )
     except Exception as exc:
-        logger.warning("recording_start_failed", interview_id=interview_id, error=str(exc))
+        # Error, not warning: the interview carries on, but the recruiter will
+        # get no video, and that should be impossible to miss in the logs.
+        logger.error(
+            "recording_start_failed",
+            interview_id=interview_id,
+            error=str(exc),
+            hint="LiveKit egress is not running, or the storage bucket is unreachable",
+        )
         return None
     finally:
         await client.aclose()
