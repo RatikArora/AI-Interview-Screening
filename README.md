@@ -325,7 +325,8 @@ backend/
     db/             SQLAlchemy models and sessions
     domain/         pure logic: interview state machine, supervisor, time budget
     llm/            model gateway, tiers, providers, pricing, prompts
-    realtime/       LiveKit agent worker, interviewer, conversation orchestration
+    realtime/       LiveKit agent worker, interviewer, conversation orchestration,
+                    silence watch, and the text interview CLI (make interview)
     schemas/        Pydantic contracts: blueprint, profile, transcript, report
     services/       preparation and analysis pipelines, interviews, issues,
                     provider health, storage, roles, documents, audit
