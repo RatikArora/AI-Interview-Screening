@@ -235,8 +235,13 @@ async def _conduct_conversationally(
         if started is not None:
             recording["egress_id"], recording["key"] = started
 
+    from screening.domain.state_machine import EndReason
+    from screening.realtime.session import InterviewRecord
+    from screening.services.interviews import session_state
+
+    record = InterviewRecord(consent_granted=conductable.consent_already_granted)
     try:
-        record = await conduct(
+        await conduct(
             context,
             interview_id=interview_id,
             blueprint=conductable.blueprint,
@@ -246,17 +251,38 @@ async def _conduct_conversationally(
             recruiter_notes=conductable.recruiter_notes,
             on_recording_start=begin_recording,
             consent_already_granted=conductable.consent_already_granted,
+            record=record,
+            on_turn=lambda current: session_state.save_transcript(interview_id, current),
         )
     finally:
-        if "egress_id" in recording:
-            await stop_recording(interview_id, recording["egress_id"])
+        # Runs on cancellation too (room closed, worker restarted). Shielded so
+        # the save itself is not cancelled; without it, everything said so far
+        # was lost and the interview sat at IN_PROGRESS forever.
+        if record.end_reason is None:
+            record.end_reason = EndReason.TECHNICAL_FAILURE
+        logger.info(
+            "interview_transcript_captured",
+            turns=len(record.turns),
+            end_reason=record.end_reason.value,
+        )
+        await asyncio.shield(
+            _finish(interview_id, record, recording, stop_recording, persist_interview_record)
+        )
 
-    logger.info(
-        "interview_transcript_captured",
-        turns=len(record.turns),
-        end_reason=record.end_reason.value if record.end_reason else None,
-    )
+
+async def _finish(
+    interview_id: str,
+    record: Any,
+    recording: dict[str, str],
+    stop_recording: Any,
+    persist_interview_record: Any,
+) -> None:
+    from screening.services.interviews import session_state
+
+    if "egress_id" in recording:
+        await stop_recording(interview_id, recording["egress_id"])
     await persist_interview_record(interview_id, record, audio_key=recording.get("key"))
+    await session_state.clear(interview_id)
 
 
 def _build_session(context: JobContext) -> AgentSession[Any]:

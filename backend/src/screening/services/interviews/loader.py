@@ -30,7 +30,7 @@ from screening.schemas.blueprint import InterviewBlueprint
 from screening.schemas.common import utc_now
 from screening.schemas.interview_brief import render_interview_brief
 from screening.schemas.profile import RoleSpec
-from screening.schemas.transcript import EventType
+from screening.schemas.transcript import EventType, Speaker
 from screening.services.interviews.status import (
     JOINABLE,
     InterviewStatus,
@@ -49,6 +49,21 @@ _LIVE_PURPOSE = "live_interview"
 _ABANDONED_REASONS = frozenset(
     {EndReason.CONSENT_DECLINED, EndReason.CANDIDATE_LEFT, EndReason.TECHNICAL_FAILURE}
 )
+
+
+def outcome_for(reason: EndReason, record: InterviewRecord) -> InterviewStatus:
+    """COMPLETED (and analysed) whenever the candidate answered anything.
+
+    An interview cut short by a dropped call or a closed tab still has answers
+    worth a report; the report's coverage shows how much was assessed. Only a
+    declined consent, or an ending before a single answer, is abandoned.
+    """
+    if reason is EndReason.CONSENT_DECLINED:
+        return InterviewStatus.ABANDONED
+    answered = any(turn.speaker is Speaker.CANDIDATE and turn.text.strip() for turn in record.turns)
+    if reason in _ABANDONED_REASONS and not answered:
+        return InterviewStatus.ABANDONED
+    return InterviewStatus.COMPLETED
 
 
 @dataclass(frozen=True, slots=True)
@@ -147,9 +162,7 @@ async def persist_interview_record(
     exactly the bug that made a rejoined interview unreadable.
     """
     reason = record.end_reason or EndReason.TECHNICAL_FAILURE
-    target = (
-        InterviewStatus.ABANDONED if reason in _ABANDONED_REASONS else InterviewStatus.COMPLETED
-    )
+    target = outcome_for(reason, record)
 
     async with AsyncSessionFactory() as db:
         interview = (

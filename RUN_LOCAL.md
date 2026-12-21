@@ -49,8 +49,9 @@ livekit-server --dev --bind 127.0.0.1
 # 3. API        http://localhost:8000/docs
 make api
 
-# 4. Celery worker
+# 4. Celery worker, and the scheduler that closes out stalled interviews
 make worker
+make beat
 
 # 5. Voice agent
 make agent

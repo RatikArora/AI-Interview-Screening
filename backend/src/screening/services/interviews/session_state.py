@@ -33,8 +33,38 @@ logger = get_logger(__name__)
 CHECKPOINT_TTL_SECONDS = 60 * 60
 
 
+# Outlives the reconciler's cutoff, so a job that died mid-call can still be
+# recovered from its last turn rather than marked abandoned with nothing.
+TRANSCRIPT_TTL_SECONDS = 24 * 60 * 60
+
+
 def _key(interview_id: str) -> str:
     return f"interview:state:{interview_id}"
+
+
+def _transcript_key(interview_id: str) -> str:
+    return f"interview:transcript:{interview_id}"
+
+
+def encode_record(record: InterviewRecord) -> str:
+    return json.dumps(
+        {
+            "turns": [turn.model_dump(mode="json") for turn in record.turns],
+            "events": [event.model_dump(mode="json") for event in record.events],
+            "consent_granted": record.consent_granted,
+            "duration_ms": record.duration_ms,
+        }
+    )
+
+
+def decode_record(payload: str) -> InterviewRecord:
+    raw = json.loads(payload)
+    record = InterviewRecord(
+        turns=[TranscriptTurn.model_validate(t) for t in raw["turns"]],
+        events=[InterviewEvent.model_validate(e) for e in raw["events"]],
+        consent_granted=raw["consent_granted"],
+    )
+    return record
 
 
 def _client() -> redis.Redis:
@@ -143,15 +173,59 @@ async def load(interview_id: str) -> tuple[InterviewState, InterviewRecord] | No
     return state, record
 
 
+async def save_transcript(interview_id: str, record: InterviewRecord) -> None:
+    """Checkpoint the conversation after every turn. Failure is logged, never raised."""
+    try:
+        client = _client()
+        try:
+            await client.set(
+                _transcript_key(interview_id), encode_record(record), ex=TRANSCRIPT_TTL_SECONDS
+            )
+        finally:
+            await client.aclose()
+    except Exception as exc:
+        logger.warning("transcript_checkpoint_failed", interview_id=interview_id, error=str(exc))
+
+
+def load_transcript_sync(interview_id: str) -> InterviewRecord | None:
+    """The last checkpointed conversation, for the reconciler (which runs in Celery, not async)."""
+    import redis as sync_redis
+
+    try:
+        client = sync_redis.from_url(settings.redis_url, decode_responses=True)
+        try:
+            payload = client.get(_transcript_key(interview_id))
+        finally:
+            client.close()
+        return decode_record(str(payload)) if payload else None
+    except Exception as exc:
+        logger.warning(
+            "transcript_checkpoint_unreadable", interview_id=interview_id, error=str(exc)
+        )
+        return None
+
+
 async def clear(interview_id: str) -> None:
     try:
         client = _client()
         try:
-            await client.delete(_key(interview_id))
+            await client.delete(_key(interview_id), _transcript_key(interview_id))
         finally:
             await client.aclose()
     except Exception as exc:
         logger.warning("checkpoint_clear_failed", interview_id=interview_id, error=str(exc))
 
 
-__all__ = ["CHECKPOINT_TTL_SECONDS", "clear", "decode_state", "encode_state", "load", "save"]
+__all__ = [
+    "CHECKPOINT_TTL_SECONDS",
+    "TRANSCRIPT_TTL_SECONDS",
+    "clear",
+    "decode_record",
+    "decode_state",
+    "encode_record",
+    "encode_state",
+    "load",
+    "load_transcript_sync",
+    "save",
+    "save_transcript",
+]

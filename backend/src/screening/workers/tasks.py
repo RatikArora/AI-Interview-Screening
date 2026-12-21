@@ -513,6 +513,13 @@ def reconcile_stalled_interviews() -> dict[str, int]:
     # with a reason a recruiter can read, never COMPLETED. A recruiter who
     # wants that candidate assessed re-sends the link.
     """
+    # Local imports: these pull in the LiveKit SDK, which the rest of this
+    # worker has no use for.
+    from screening.domain.state_machine import EndReason
+    from screening.realtime.session import InterviewRecord
+    from screening.services.interviews.loader import persist_interview_record
+    from screening.services.interviews.session_state import load_transcript_sync
+
     now = utc_now()
     with sync_session_scope() as db:
         # Started, never left IN_PROGRESS. Filtered against its own hard
@@ -541,7 +548,14 @@ def reconcile_stalled_interviews() -> dict[str, int]:
                 + STALLED_GRACE_SECONDS
             )
         ]
+        recoverable: dict[str, InterviewRecord] = {}
         for interview in stalled:
+            checkpoint = load_transcript_sync(interview.id)
+            if checkpoint is not None and any(
+                turn.speaker is Speaker.CANDIDATE for turn in checkpoint.turns
+            ):
+                recoverable[interview.id] = checkpoint
+                continue
             interview.status = ensure_transition(interview.status, InterviewStatus.ABANDONED)
             # `preparation_error`, not `analysis_error`: the latter drives the
             # console's "Retry analysis" action, which needs a transcript this
@@ -562,9 +576,19 @@ def reconcile_stalled_interviews() -> dict[str, int]:
                 started_at=interview.started_at.isoformat() if interview.started_at else None,
             )
 
+    # Outside the session above: persisting is async and opens its own.
+    for interview_id, checkpoint in recoverable.items():
+        checkpoint.end_reason = EndReason.TECHNICAL_FAILURE
+        asyncio.run(persist_interview_record(interview_id, checkpoint))
+        logger.warning(
+            "interview_recovered_from_checkpoint",
+            interview_id=interview_id,
+            turns=len(checkpoint.turns),
+        )
+
     if stalled:
         logger.info("stalled_interviews_reconciled", count=len(stalled))
-    return {"reconciled": len(stalled)}
+    return {"reconciled": len(stalled), "recovered": len(recoverable)}
 
 
 @app.task(name="screening.maintenance.purge_candidates")

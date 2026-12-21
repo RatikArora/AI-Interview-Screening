@@ -35,6 +35,10 @@ api: ## Run the FastAPI server with autoreload
 	cd $(BACKEND) && PYTHONPATH=src uv run uvicorn screening.api.main:app --reload --port 8000
 
 .PHONY: worker
+beat: ## Run the Celery scheduler (reconciles stalled interviews, expires invites)
+	cd $(BACKEND) && PYTHONPATH=src uv run celery -A screening.workers.app beat --loglevel=info \
+		--schedule $(HOME)/.local/share/ai-screening/celerybeat-schedule
+
 worker: ## Run the Celery worker
 	cd $(BACKEND) && PYTHONPATH=src uv run celery -A screening.workers.app worker --loglevel=info \
 		-Q preparation,analysis,maintenance,celery

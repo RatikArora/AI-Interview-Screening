@@ -20,6 +20,7 @@ answer a question instead of talking past it.
 from __future__ import annotations
 
 import asyncio
+from collections.abc import Awaitable, Callable
 from typing import Any
 
 from livekit.agents import AgentSession, JobContext, RoomInputOptions, inference
@@ -223,10 +224,19 @@ async def conduct(
     recruiter_notes: str | None = None,
     on_recording_start: Any,
     consent_already_granted: bool,
+    record: InterviewRecord | None = None,
+    on_turn: Callable[[InterviewRecord], Awaitable[None]] | None = None,
 ) -> InterviewRecord:
-    """Run the interview and return everything the analysis pipeline needs."""
+    """Run the interview and return everything the analysis pipeline needs.
+
+    Pass ``record`` to keep a handle on the conversation if this is cancelled
+    mid-call; ``on_turn`` is awaited in the background after every turn.
+    """
     clock = Clock()
-    record = InterviewRecord(consent_granted=consent_already_granted)
+    if record is None:
+        record = InterviewRecord(consent_granted=consent_already_granted)
+    else:
+        record.consent_granted = record.consent_granted or consent_already_granted
     supervisor = Supervisor(blueprint=blueprint)
     channel = CandidateChannel(context.room)
     finished = asyncio.Event()
@@ -364,6 +374,8 @@ async def conduct(
             section_id=topic.section_id if topic else None,
             question_id=topic.question_id if topic else None,
         )
+        if on_turn is not None:
+            _track(on_turn(record))
 
     @session.on("session_usage_updated")
     def _on_usage(event: SessionUsageUpdatedEvent) -> None:
