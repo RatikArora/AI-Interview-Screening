@@ -399,6 +399,7 @@ async def conduct(
             agent.candidate_spoke()
         topic = supervisor.current
         if not is_candidate:
+            agent.interviewer_said(text)
             # What the candidate is actually being asked, on their screen, in
             # the interviewer's own words rather than the prepared phrasing.
             task = asyncio.create_task(channel.spoken(text))

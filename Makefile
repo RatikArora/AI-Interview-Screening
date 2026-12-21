@@ -47,6 +47,10 @@ worker: ## Run the Celery worker
 agent: ## Run the LiveKit interviewer agent worker (on the host, not in Docker)
 	cd $(BACKEND) && PYTHONPATH=src uv run python -m screening.realtime.worker
 
+.PHONY: interview
+interview: ## Take an interview in the terminal: make interview [id=<id>] [sim=1] (no voice; changes nothing)
+	cd $(BACKEND) && PYTHONPATH=src uv run python -m screening.realtime.text_interview $(id) $(if $(sim),--simulate) $(if $(log),--log $(abspath $(log)))
+
 .PHONY: migrate
 migrate: ## Apply database migrations
 	cd $(BACKEND) && uv run alembic upgrade head

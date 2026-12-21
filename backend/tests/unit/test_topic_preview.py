@@ -161,3 +161,90 @@ def test_an_early_finish_is_challenged_once() -> None:
     assert finished == []
     assert asyncio.run(finish()) is None
     assert finished == ["done"]
+
+
+async def _show(agent: Interviewer, question: str) -> Any:
+    tool: Any = agent.show_on_screen
+    fn = getattr(tool, "__wrapped__", None) or tool
+    try:
+        return await fn(None, question)
+    except TypeError:
+        return await fn(agent, None, question)
+
+
+def test_an_acknowledgement_alone_does_not_count_as_asking(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(interviewer_module, "DISPLAY_GRACE_SECONDS", 0.01)
+    unspoken: list[str] = []
+    agent = _interviewer(_Supervisor(["a", "b", "c"]), unspoken)
+
+    async def run() -> Any:
+        await agent.issue_first_topic()
+        agent.candidate_spoke()
+        assert await _next(agent) is None
+        agent.interviewer_state("speaking")
+        agent.interviewer_said("That's a great example.")
+        agent.interviewer_state("listening")
+        await asyncio.sleep(0.05)
+        agent.candidate_spoke()
+        return await _next(agent)
+
+    again = asyncio.run(run())
+    assert len(unspoken) == 1
+    assert str(again).startswith("Not yet")
+
+
+def test_a_displayed_question_counts_as_asked(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(interviewer_module, "DISPLAY_GRACE_SECONDS", 0.01)
+    unspoken: list[str] = []
+    agent = _interviewer(_Supervisor(["a", "b", "c"]), unspoken)
+
+    async def run() -> Any:
+        await agent.issue_first_topic()
+        agent.candidate_spoke()
+        assert await _next(agent) is None
+        agent.interviewer_state("speaking")
+        await _show(agent, "Question b?")
+        agent.interviewer_state("listening")
+        await asyncio.sleep(0.05)
+        agent.candidate_spoke()
+        return await _next(agent)
+
+    assert asyncio.run(run()) is None
+    assert unspoken == []
+
+
+def test_a_question_asked_aloud_counts_as_asked(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(interviewer_module, "DISPLAY_GRACE_SECONDS", 0.01)
+    unspoken: list[str] = []
+    agent = _interviewer(_Supervisor(["a", "b", "c"]), unspoken)
+
+    async def run() -> Any:
+        await agent.issue_first_topic()
+        agent.candidate_spoke()
+        assert await _next(agent) is None
+        agent.interviewer_state("speaking")
+        agent.interviewer_said("Nice. So what was the hardest part of that?")
+        agent.interviewer_state("listening")
+        await asyncio.sleep(0.05)
+        agent.candidate_spoke()
+        return await _next(agent)
+
+    assert asyncio.run(run()) is None
+    assert unspoken == []
+
+
+def test_a_question_shown_before_moving_counts_as_asked() -> None:
+    unspoken: list[str] = []
+    agent = _interviewer(_Supervisor(["a", "b", "c"]), unspoken)
+
+    async def run() -> Any:
+        await agent.issue_first_topic()
+        agent.candidate_spoke()
+        await _show(agent, "Question b?")
+        assert await _next(agent) is None
+        agent.candidate_spoke()
+        return await _next(agent)
+
+    assert asyncio.run(run()) is None

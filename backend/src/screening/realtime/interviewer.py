@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import Awaitable, Callable
+from typing import Any
 
 from livekit.agents import Agent, RunContext, function_tool
 
@@ -32,6 +33,8 @@ logger = get_logger(__name__)
 # How long after a silently recorded topic change the interviewer must be heard
 # before it is prompted to ask the question.
 UNSPOKEN_TOPIC_SECONDS = 2.5
+# How long after the interviewer stops talking its words are transcribed.
+DISPLAY_GRACE_SECONDS = 1.5
 
 # Recorded on the live interview's ledger row, so a call whose conduct is being
 # questioned can be tied to the wording that produced it. Bump it when the
@@ -43,7 +46,7 @@ UNSPOKEN_TOPIC_SECONDS = 2.5
 # strictly subordinate to the conduct rules and the next_topic constraint.
 # v4: each topic previews the next, and moving on is one turn: acknowledge,
 # ask the previewed topic, call next_topic to record it.
-INSTRUCTIONS_VERSION = "interviewer.v4"
+INSTRUCTIONS_VERSION = "interviewer.v5"
 
 # Everything the interviewer is allowed to assert about us. Anything outside it
 # is answered with "I don't know" — a candidate deciding whether to take a job
@@ -152,11 +155,12 @@ stay, stay — ask a follow-up or simply let them keep talking. Do not announce
 that you are moving on to "the next question"; just move the conversation.
 
 Every topic you are given also shows what comes after it, under "Up next".
-Do not ask that yet. When you move on, do it in one turn: a short
-acknowledgement of their answer, then the "Up next" topic in your own words,
-and call `next_topic` in that same turn so the move is recorded. It returns
-nothing when the topic is the one you were shown, so there is no wait: an empty
-result means the move is recorded, never that the interview is over. Only if it
+Do not ask that yet. When you move on, speak first: a short acknowledgement of
+their answer, then the "Up next" topic asked in your own words. Call
+`next_topic` alongside those words, in that same turn, never on its own: it
+only records the move. It returns nothing when the topic is the one you were
+shown, so you get no reply from it and must not wait for one; an empty result
+means the move is recorded, never that the interview is over. Only if it
 returns a different topic, ask that one instead.
 
 Never say what you are doing while you do it. Not "give me a moment", not "let
@@ -358,6 +362,11 @@ class Interviewer(Agent):
         self._pending: set[asyncio.Task[None]] = set()
         self._speaking = False
         self._finish_challenged = False
+        # A topic moved to without a reply, until the interviewer is heard
+        # asking a question or puts one on screen.
+        self._unasked_brief: str | None = None
+        self._asked_since_heard = False
+        self._unasked_prompted = False
         self._supervisor = supervisor
         self._elapsed = elapsed_seconds
         self._on_topic = on_topic
@@ -378,6 +387,21 @@ class Interviewer(Agent):
         """Record that the candidate has said something since the last topic."""
         self._heard_since_topic = True
         self._awaiting_reply = True
+        self._asked_since_heard = False
+
+    def interviewer_said(self, text: str) -> None:
+        """The interviewer's words, once transcribed.
+
+        A turn that asks something counts as asking the topic it moved to: the
+        model paraphrases, so the question cannot be matched word for word,
+        but an acknowledgement alone ("that's a great example") never asks.
+        """
+        if "?" in text:
+            self._mark_asked()
+
+    def _mark_asked(self) -> None:
+        self._asked_since_heard = True
+        self._unasked_brief = None
 
     def interviewer_spoke(self) -> None:
         """Record that the interviewer has started speaking."""
@@ -385,9 +409,18 @@ class Interviewer(Agent):
 
     def interviewer_state(self, state: str) -> None:
         """Track the interviewer's voice from the session's agent state."""
-        self._speaking = state == "speaking"
+        was_speaking, self._speaking = self._speaking, state == "speaking"
         if self._speaking:
             self._awaiting_reply = False
+        elif was_speaking and self._unasked_brief is not None:
+            # It spoke after moving on; if it asked nothing, it only
+            # acknowledged. The grace lets the transcript arrive.
+            async def after_speech() -> None:
+                await asyncio.sleep(DISPLAY_GRACE_SECONDS)
+                if not self._speaking:
+                    self._prompt_unasked()
+
+            self._spawn(after_speech())
 
     @function_tool
     async def next_topic(self, context: RunContext[None]) -> str | None:
@@ -399,6 +432,14 @@ class Interviewer(Agent):
                 "question. Stop talking now and wait for them to answer. If the "
                 "silence goes on, gently ask whether they would like you to repeat "
                 "or rephrase it. Do not call next_topic again until they have spoken."
+            )
+        if self._unasked_brief is not None:
+            # Moving on again before the last topic was asked would skip it.
+            logger.info("next_topic_refused", reason="previous topic never asked")
+            return (
+                "Not yet: the topic you just moved to has not been asked. If you "
+                "already asked it aloud, call show_on_screen with it; otherwise "
+                "ask it now:\n" + self._unasked_brief
             )
         previewed = self._preview_id
         issued = await self._issue()
@@ -416,20 +457,35 @@ class Interviewer(Agent):
     def _guard_spoken(self, brief: str) -> None:
         """Make sure a topic recorded without a reply is actually asked.
 
-        Returning nothing assumes the model is already speaking the question.
-        If it called the tool and stopped, the candidate would sit in silence.
+        Returning nothing assumes the model is speaking the question. In
+        practice it sometimes said only "that's a great example" and stopped,
+        or said nothing at all, and the topic went unasked.
         """
-        if self._on_unspoken_topic is None:
+        if self._asked_since_heard:
+            # It put the question up earlier in this same turn.
             return
-        on_unspoken = self._on_unspoken_topic
+        self._unasked_brief = brief
+        self._unasked_prompted = False
 
-        async def check() -> None:
+        async def silent_check() -> None:
             await asyncio.sleep(UNSPOKEN_TOPIC_SECONDS)
             if self._awaiting_reply and not self._speaking:
-                logger.info("previewed_topic_unspoken")
-                await on_unspoken(brief)
+                self._prompt_unasked()
 
-        task = asyncio.create_task(check())
+        self._spawn(silent_check())
+
+    def _prompt_unasked(self) -> None:
+        # The brief stays pending until the question reaches the screen, so a
+        # second move cannot skip it; the prompt itself is sent only once.
+        brief = self._unasked_brief
+        if brief is None or self._unasked_prompted or self._on_unspoken_topic is None:
+            return
+        self._unasked_prompted = True
+        logger.info("previewed_topic_unasked")
+        self._spawn(self._on_unspoken_topic(brief))
+
+    def _spawn(self, coro: Any) -> None:
+        task = asyncio.create_task(coro)
         self._pending.add(task)
         task.add_done_callback(self._pending.discard)
 
@@ -475,6 +531,7 @@ class Interviewer(Agent):
         phrased exactly as you said it aloud.
         """
         await self._on_display(question)
+        self._mark_asked()
         logger.info("displayed", chars=len(question), awaiting_reply=self._awaiting_reply)
         # Any tool output makes the model take another turn. When it has just
         # spoken the question, that turn was used to ask it a second time, so
@@ -491,6 +548,7 @@ class Interviewer(Agent):
             available = ", ".join(self._snippets) or "none"
             return f"No snippet with that id. Available: {available}"
         await self._on_code(snippet_id)
+        self._mark_asked()
         logger.info("code_displayed", snippet_id=snippet_id)
         return "The code is on their screen. Give them a moment to read it before you ask."
 

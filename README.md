@@ -38,6 +38,7 @@ From a test interview with a fictional candidate. The summary is written for the
 - [Tech stack](#tech-stack)
 - [Repository layout](#repository-layout)
 - [Running it](#running-it)
+  - [Taking an interview in the terminal](#taking-an-interview-in-the-terminal)
 - [Testing and quality gates](#testing-and-quality-gates)
 - [Known limitations](#known-limitations)
 
@@ -203,7 +204,7 @@ sequenceDiagram
 | Starts on plan | The first topic is issued before the greeting, so the opening question is the planned one rather than something the model improvised from the CV. |
 | Never leaves dead air | A silence watch checks in after 20 s of quiet, retries until it is actually heard, and after a model error or reconnect apologises and repeats the question. |
 | Asks once | Any tool output makes the realtime model take another turn, which used to repeat the question or say goodbye twice. So `finish_interview` returns nothing, and `show_on_screen` asks for a spoken turn only when the interviewer has not yet replied to the candidate. |
-| Moves on without a pause | Each topic arrives with a preview of the next, so the interviewer acknowledges the answer and asks the next question in one turn; `next_topic` only records the move. If it was silent for 2.5 s after recording one, it is prompted to ask. |
+| Moves on without a pause | Each topic arrives with a preview of the next, so the interviewer can acknowledge the answer and ask the next question in one turn; `next_topic` only records the move. A move counts as asked once the interviewer says a question or puts one on screen. If it records a move and stays silent for 2.5 s, or only acknowledges, it is prompted to ask, and it cannot move again until it has. |
 | Fails cleanly | A provider error no retry can fix (out of credit, key rejected) ends the interview at once and saves what was said; other errors are retried at a measured pace and reported once. |
 | Stays on plan | A supervisor tracks which blueprint topics are covered and how much time is left. The model decides *when* to move on; the supervisor decides *what* comes next. |
 | Shows what it is asking | Questions and code snippets are pushed to the candidate's screen over a data channel as they are spoken. |
@@ -358,6 +359,19 @@ cd frontend && npm install && npm run dev   # console on :5173
 ```
 
 You will also need Postgres, Redis and a LiveKit server running: `livekit-server --dev` works for local use. `docker compose up` runs the whole backend in containers.
+
+### Taking an interview in the terminal
+
+To see how the interviewer behaves (which questions it asks, when it moves on, and every tool decision it makes), take a prepared interview as text. No microphone, LiveKit or OpenAI credit is needed: the interviewer runs on the same brief, tools and supervisor as the voice call, with Claude as the model. It only reads the interview, so the real candidate can still take it afterwards.
+
+```bash
+make interview                       # list the interviews you can take
+make interview id=<interview id>     # answer the questions yourself; /quit to stop
+make interview id=<id> sim=1         # watch a simulated candidate answer from the résumé
+make interview id=<id> sim=1 log=run.jsonl   # also save every event as JSON lines
+```
+
+Each run ends with a summary: topics asked out of those planned, how many moves needed an extra model round trip, any refused or skipped moves, and any turn where the interviewer said nothing.
 
 ---
 

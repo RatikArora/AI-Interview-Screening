@@ -104,6 +104,8 @@ ignore = [
 # RUF001: fixture documents legitimately contain en dashes and other typography.
 "tests/*" = ["S105", "S106", "T20", "RUF001"]
 "src/screening/workers/*" = ["T20"]
+# A terminal program: printing is its output.
+"src/screening/realtime/text_interview.py" = ["T20"]
 
 [tool.ruff.lint.isort]
 known-first-party = ["screening"]
