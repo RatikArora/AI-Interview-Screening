@@ -39,6 +39,7 @@ from screening.core.logging import get_logger
 from screening.domain.state_machine import EndReason
 from screening.domain.supervisor import Supervisor, Topic
 from screening.llm.pricing import RealtimeUsage
+from screening.realtime import speech
 from screening.realtime.channel import CandidateChannel, Inbound, parse_inbound, section_label
 from screening.realtime.interviewer import Interviewer, build_instructions
 from screening.realtime.session import Clock, InterviewRecord
@@ -120,6 +121,9 @@ INTERRUPTION: InterruptionOptions = {
 # speaker should never be talked over. min_delay is the wait even when the
 # end-of-turn model is confident; max_delay is the ceiling when it is unsure.
 ENDPOINTING: EndpointingOptions = {"min_delay": 0.8, "max_delay": 6.0}
+# The pipeline voices add transcription and synthesis to every turn, so an
+# unsure end of turn may not also cost six seconds.
+PIPELINE_ENDPOINTING: EndpointingOptions = {"min_delay": 0.6, "max_delay": 3.0}
 
 # A cap on how long we will wait for the goodbye to finish playing, not a
 # schedule. Only reached if the model keeps generating after it said it was done.
@@ -161,6 +165,20 @@ def _usage_of(model_usage: Any) -> RealtimeUsage:
         output_audio_tokens=count("output_audio_tokens"),
         output_text_tokens=count("output_text_tokens"),
     )
+
+
+def build_session(userdata: dict[str, Any]) -> AgentSession[Any]:
+    """The interview's voice session: see realtime/speech.py for the choice."""
+    if speech.is_pipeline():
+        return speech.build_pipeline_session(
+            userdata,
+            turn_handling=TurnHandlingOptions(
+                interruption=INTERRUPTION,
+                endpointing=PIPELINE_ENDPOINTING,
+                turn_detection=inference.TurnDetector(),
+            ),
+        )
+    return build_realtime_session(userdata["vad"])
 
 
 def build_realtime_session(vad: Any) -> AgentSession[Any]:
@@ -310,7 +328,7 @@ async def conduct(
         logger.info("conversation_finished", reason=reason[:160])
         finished.set()
 
-    session = build_realtime_session(context.proc.userdata["vad"])
+    session = build_session(context.proc.userdata)
 
     async def ask_unspoken_topic(brief: str) -> None:
         session.generate_reply(
@@ -417,12 +435,50 @@ async def conduct(
         if on_turn is not None:
             _track(on_turn(record))
 
+    @session.on("metrics_collected")
+    def _on_metrics(event: Any) -> None:
+        # Where a pipeline turn's time goes: waiting for the end of the
+        # answer, transcribing it, Claude's first token, the first audio.
+        if not speech.is_pipeline():
+            return
+        m = event.metrics
+        kind = type(m).__name__
+        if kind == "EOUMetrics":
+            logger.info(
+                "turn_timing",
+                stage="end_of_turn",
+                seconds=round(m.end_of_utterance_delay, 2),
+                transcription=round(m.transcription_delay, 2),
+            )
+        elif kind == "LLMMetrics":
+            logger.info(
+                "turn_timing",
+                stage="llm",
+                first_token=round(m.ttft, 2),
+                total=round(m.duration, 2),
+                prompt=m.prompt_tokens,
+                cached=m.prompt_cached_tokens,
+            )
+        elif kind == "TTSMetrics":
+            logger.info("turn_timing", stage="tts", first_audio=round(m.ttfb, 2))
+        elif kind == "STTMetrics":
+            logger.info(
+                "turn_timing",
+                stage="stt",
+                seconds=round(m.duration, 2),
+                audio=round(m.audio_duration, 1),
+            )
+
     @session.on("session_usage_updated")
     def _on_usage(event: SessionUsageUpdatedEvent) -> None:
         # The only place the live half of the bill exists. It fires about once a
         # second with running totals, so the last one wins and nothing is logged
         # here; the total is logged once when the interview ends.
         for model_usage in getattr(event.usage, "model_usage", ()):
+            # Realtime token counts only: the pipeline voices are not priced
+            # here yet, so their usage is left off rather than misread.
+            if speech.is_pipeline():
+                break
             record.live_usage = _usage_of(model_usage)
 
     # A candidate who closes the tab or clicks Leave used to leave the
@@ -664,4 +720,10 @@ def _hard_timeout(blueprint: InterviewBlueprint) -> float:
     return blueprint.total_minutes * 60 * 2.5
 
 
-__all__ = ["ENDPOINTING", "build_realtime_session", "conduct", "opening_instructions"]
+__all__ = [
+    "ENDPOINTING",
+    "build_realtime_session",
+    "build_session",
+    "conduct",
+    "opening_instructions",
+]

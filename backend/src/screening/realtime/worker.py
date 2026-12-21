@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import math
 from typing import Any
 
 from livekit import rtc
@@ -31,6 +32,7 @@ from screening.core.config import settings
 from screening.core.errors import RealtimeError
 from screening.core.logging import bind_context, configure_logging, get_logger
 from screening.domain.state_machine import InterviewMachine, RepeatRequested
+from screening.realtime import speech
 from screening.realtime.channel import CandidateChannel, Inbound, parse_inbound
 from screening.realtime.session import InterviewConductor
 
@@ -47,6 +49,9 @@ def prewarm(process: JobProcess) -> None:
     # thoughtful speaker pauses between phrases, and the interviewer must not
     # treat that breath as the end of their answer.
     process.userdata["vad"] = silero.VAD.load(min_silence_duration=0.8)
+    # Local speech models load here too; download them first with
+    # `make voice-models`, or the first start spends minutes downloading.
+    speech.prewarm(process.userdata)
 
 
 # Credentials are passed explicitly rather than left to the SDK's own
@@ -68,6 +73,10 @@ server = AgentServer(
     # laptop: three failed spawns, and the candidate sat alone in the room.
     num_idle_processes=1,
     initialize_process_timeout=60.0,
+    # LiveKit's own limit makes a worker above 70% CPU refuse calls so that
+    # another can take them. On one machine there is no other: a busy laptop
+    # refused the only interview, and the candidate sat alone in the room.
+    load_threshold=math.inf if settings.is_local else 0.7,
 )
 
 
@@ -289,10 +298,19 @@ async def _finish(
 
 
 def _build_session(context: JobContext) -> AgentSession[Any]:
-    api_key = settings.openai_api_key.get_secret_value()
+    if speech.is_pipeline():
+        speech_to_text, text_to_speech = (
+            context.proc.userdata.get("speech") or speech.speech_in_and_out()
+        )
+    else:
+        api_key = settings.openai_api_key.get_secret_value()
+        speech_to_text = openai.STT(model=settings.stt_model, api_key=api_key)
+        text_to_speech = openai.TTS(
+            model=settings.tts_model, voice=settings.tts_voice, api_key=api_key
+        )
     return AgentSession(
-        stt=openai.STT(model=settings.stt_model, api_key=api_key),
-        tts=openai.TTS(model=settings.tts_model, voice=settings.tts_voice, api_key=api_key),
+        stt=speech_to_text,
+        tts=text_to_speech,
         vad=context.proc.userdata["vad"],
         # Candidates pause mid-thought when recalling a real project. Cutting in
         # after a normal conversational beat makes the interviewer feel rude and

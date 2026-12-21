@@ -18,10 +18,17 @@ and it never asserts a fact about the company that it was not given.
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Awaitable, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable
 from typing import Any
 
-from livekit.agents import Agent, RunContext, function_tool
+from livekit.agents import (
+    Agent,
+    FlushSentinel,
+    ModelSettings,
+    RunContext,
+    function_tool,
+    llm,
+)
 
 from screening.core.logging import get_logger
 from screening.domain.supervisor import Supervisor, Topic
@@ -367,6 +374,9 @@ class Interviewer(Agent):
         self._unasked_brief: str | None = None
         self._asked_since_heard = False
         self._unasked_prompted = False
+        # Whether the reply being generated contains any words. Only a pipeline
+        # voice can tell; None on a speech-to-speech model.
+        self._reply_has_words: bool | None = None
         self._supervisor = supervisor
         self._elapsed = elapsed_seconds
         self._on_topic = on_topic
@@ -382,6 +392,17 @@ class Interviewer(Agent):
         # Has the candidate spoken since the interviewer last did? Decides
         # whether a show_on_screen call needs a spoken turn after it.
         self._awaiting_reply = False
+
+    async def llm_node(
+        self, chat_ctx: llm.ChatContext, tools: list[llm.Tool], model_settings: ModelSettings
+    ) -> AsyncIterator[llm.ChatChunk | str | FlushSentinel]:
+        """Note whether each reply says anything. Runs on the pipeline voices only."""
+        self._reply_has_words = False
+        async for chunk in Agent.default.llm_node(self, chat_ctx, tools, model_settings):
+            text = chunk.delta.content if isinstance(chunk, llm.ChatChunk) and chunk.delta else None
+            if text and text.strip():
+                self._reply_has_words = True
+            yield chunk
 
     def candidate_spoke(self) -> None:
         """Record that the candidate has said something since the last topic."""
@@ -450,6 +471,10 @@ class Interviewer(Agent):
             )
         current = self._supervisor.current
         if previewed is not None and current is not None and current.question_id == previewed:
+            if self._reply_has_words is False:
+                # Moved on without a word: hand the topic back so it is asked
+                # at once, rather than after the silence has been noticed.
+                return "Recorded. Acknowledge their answer briefly and ask this now.\n" + issued
             self._guard_spoken(issued)
             return None
         return issued + "\n(This replaces the topic you were shown as up next.)"
@@ -469,7 +494,7 @@ class Interviewer(Agent):
 
         async def silent_check() -> None:
             await asyncio.sleep(UNSPOKEN_TOPIC_SECONDS)
-            if self._awaiting_reply and not self._speaking:
+            if self._awaiting_reply and not self._speaking and not self._reply_has_words:
                 self._prompt_unasked()
 
         self._spawn(silent_check())
@@ -536,8 +561,10 @@ class Interviewer(Agent):
         # Any tool output makes the model take another turn. When it has just
         # spoken the question, that turn was used to ask it a second time, so
         # nothing is returned. When this call was its whole response to an
-        # answer, returning nothing left the candidate in silence.
-        if not self._awaiting_reply:
+        # answer, returning nothing left the candidate in silence. A pipeline
+        # voice runs this before its words are audible, so there the words
+        # themselves are the evidence, not whether speech has started.
+        if self._reply_has_words or not self._awaiting_reply:
             return None
         return "On screen. You have not spoken since their last answer: respond to it aloud now."
 

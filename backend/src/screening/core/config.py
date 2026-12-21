@@ -24,6 +24,14 @@ Environment = Literal["local", "staging", "production"]
 CONTRACT_MIN_MINUTES = 10
 CONTRACT_MAX_MINUTES = 45
 
+# The Claude model each OpenAI-backed tier falls back to when no OpenAI key is
+# set: the same shape of task, from the other provider.
+CLAUDE_FALLBACKS = {
+    "model_nano": "claude-haiku-4-5",
+    "model_fast": "claude-haiku-4-5",
+    "model_analyst": "claude-sonnet-5",
+}
+
 
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(
@@ -52,7 +60,12 @@ class Settings(BaseSettings):
 
     # --- AI providers ---
     anthropic_api_key: SecretStr
-    openai_api_key: SecretStr
+    # Optional. Without it every OpenAI model falls back to Claude: text tiers
+    # to their Claude equivalents, and the live interview to a speech pipeline
+    # (see `voice_provider`).
+    openai_api_key: SecretStr = SecretStr("")
+    # Optional. Speech in and out for the pipeline voice when OpenAI is absent.
+    elevenlabs_api_key: SecretStr = SecretStr("")
 
     # Optional. Only public repositories are read, so this buys rate limit
     # (5,000 requests an hour rather than 60), not access.
@@ -73,6 +86,18 @@ class Settings(BaseSettings):
     model_reasoning: str = "claude-opus-5"
 
     # --- live interview voice ---
+    # Which voice stack conducts the interview. "auto" picks, in order:
+    # "openai" (one speech-to-speech model) when an OpenAI key is set; else a
+    # pipeline with Claude as the interviewer and speech through "elevenlabs"
+    # when its key is set; else "local" (Whisper and Kokoro on this machine,
+    # free and offline, `uv sync --extra local-voice`).
+    voice_provider: Literal["auto", "openai", "elevenlabs", "local"] = "auto"
+    # The interviewer's model on the pipeline voices.
+    pipeline_llm_model: str = "claude-sonnet-5"
+    elevenlabs_voice_id: str = ""
+    elevenlabs_tts_model: str = "eleven_flash_v2_5"
+    local_stt_model: str = "mlx-community/whisper-large-v3-turbo"
+    local_tts_voice: str = "af_heart"
     # "conversation" runs a speech-to-speech model that holds a real
     # conversation within the prepared topics; "scripted" reads the blueprint
     # out verbatim and cannot deviate. Scripted is kept so the two can be run
@@ -243,6 +268,31 @@ class Settings(BaseSettings):
             <= (self.max_interview_minutes)
         ):
             raise ValueError("default_interview_minutes must fall inside the configured range")
+        return self
+
+    @property
+    def openai_enabled(self) -> bool:
+        return bool(self.openai_api_key.get_secret_value().strip())
+
+    @property
+    def resolved_voice_provider(self) -> str:
+        """The voice stack this process will use: see `voice_provider`."""
+        if self.voice_provider != "auto":
+            return self.voice_provider
+        if self.openai_enabled:
+            return "openai"
+        if self.elevenlabs_api_key.get_secret_value().strip():
+            return "elevenlabs"
+        return "local"
+
+    @model_validator(mode="after")
+    def _without_openai_use_claude(self) -> Settings:
+        """With no OpenAI key, no tier may name an OpenAI model."""
+        if not self.openai_enabled:
+            for name, fallback in CLAUDE_FALLBACKS.items():
+                if getattr(self, name).startswith("gpt"):
+                    # Settings are frozen once built; this is still building them.
+                    object.__setattr__(self, name, fallback)
         return self
 
     @property

@@ -248,3 +248,54 @@ def test_a_question_shown_before_moving_counts_as_asked() -> None:
         return await _next(agent)
 
     assert asyncio.run(run()) is None
+
+
+def test_a_wordless_move_on_a_pipeline_voice_is_answered_at_once() -> None:
+    unspoken: list[str] = []
+    agent = _interviewer(_Supervisor(["a", "b", "c"]), unspoken)
+
+    async def run() -> tuple[Any, Any]:
+        await agent.issue_first_topic()
+        agent.candidate_spoke()
+        agent._reply_has_words = False
+        wordless = await _next(agent)
+        agent.candidate_spoke()
+        agent._reply_has_words = True
+        return wordless, await _next(agent)
+
+    wordless, spoken = asyncio.run(run())
+    assert "Question b" in wordless
+    assert spoken is None
+
+
+def test_a_pipeline_voice_is_not_asked_to_repeat_words_not_yet_audible(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Its tools run once the reply is written, seconds before it is heard."""
+    monkeypatch.setattr(interviewer_module, "UNSPOKEN_TOPIC_SECONDS", 0.01)
+    unspoken: list[str] = []
+    agent = _interviewer(_Supervisor(["a", "b"]), unspoken)
+
+    async def run() -> tuple[Any, Any]:
+        await agent.issue_first_topic()
+        agent.candidate_spoke()
+        agent._reply_has_words = True
+        moved = await _next(agent)
+        await asyncio.sleep(0.05)
+        shown = await _show(agent, "Question b?")
+        return moved, shown
+
+    assert asyncio.run(run()) == (None, None)
+    assert unspoken == []
+
+
+def test_a_wordless_display_on_a_pipeline_voice_still_needs_a_reply() -> None:
+    agent = _interviewer(_Supervisor(["a", "b"]), [])
+
+    async def run() -> Any:
+        await agent.issue_first_topic()
+        agent.candidate_spoke()
+        agent._reply_has_words = False
+        return await _show(agent, "Question a?")
+
+    assert "aloud" in asyncio.run(run())

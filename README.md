@@ -80,7 +80,7 @@ flowchart LR
 
     subgraph Providers
         LK[LiveKit server<br/>WebRTC rooms · egress]
-        OAI[OpenAI Realtime<br/>speech-to-speech]
+        OAI[Voice: OpenAI Realtime<br/>or Claude + ElevenLabs<br/>or Claude + local Whisper/Kokoro]
         LLM[Anthropic / OpenAI<br/>text models]
     end
 
@@ -105,6 +105,15 @@ flowchart LR
 **Why it is split this way:**
 
 - **Two phases, deliberately.** Everything slow and expensive (reading the résumé, planning, writing questions, judging answers) happens *before* or *after* the call. During the call, the only thing on the hot path is a speech-to-speech model with a short, prepared brief. That keeps the interviewer's response latency conversational.
+- **OpenAI is optional; Claude is not.** The voice stack is chosen from the keys present (`realtime/speech.py`, overridable with `VOICE_PROVIDER`):
+
+  | Keys set | Live interview | Text tiers |
+  | --- | --- | --- |
+  | OpenAI | `gpt-realtime` hears and speaks in one model | as configured |
+  | no OpenAI, ElevenLabs | ElevenLabs speech-to-text → Claude as the interviewer → ElevenLabs voice | OpenAI tiers fall back to Claude |
+  | neither | Whisper and Kokoro on this machine (free, offline; `make voice-models`) → Claude | OpenAI tiers fall back to Claude |
+
+  All three run the same interviewer brief, tools, topic plan and turn-taking rules; only the models differ. The speech-to-speech model is the most natural and replies fastest (about 2 s); the pipelines add a transcription and a synthesis step to every turn, and the local voice, which shares the machine's processor, takes several seconds.
 - **The voice agent is its own process.** LiveKit dispatches one job per interview to a pool of agent workers that keep a warm process ready. The API never holds a WebRTC connection.
 - **Postgres is the system of record; Redis is disposable.** Redis holds the Celery queue, rate-limit counters and per-turn transcript checkpoints. If you lose Redis, you lose the last few seconds of an in-flight checkpoint, never a stored interview.
 - **Celery for anything that can take more than a request.** Preparation and analysis are fan-out pipelines that run for tens of seconds. Beat runs housekeeping: expiring links, purging data past retention, and closing out interviews whose live job died.
@@ -204,7 +213,7 @@ sequenceDiagram
 | Starts on plan | The first topic is issued before the greeting, so the opening question is the planned one rather than something the model improvised from the CV. |
 | Never leaves dead air | A silence watch checks in after 20 s of quiet, retries until it is actually heard, and after a model error or reconnect apologises and repeats the question. |
 | Asks once | Any tool output makes the realtime model take another turn, which used to repeat the question or say goodbye twice. So `finish_interview` returns nothing, and `show_on_screen` asks for a spoken turn only when the interviewer has not yet replied to the candidate. |
-| Moves on without a pause | Each topic arrives with a preview of the next, so the interviewer can acknowledge the answer and ask the next question in one turn; `next_topic` only records the move. A move counts as asked once the interviewer says a question or puts one on screen. If it records a move and stays silent for 2.5 s, or only acknowledges, it is prompted to ask, and it cannot move again until it has. |
+| Moves on without a pause | Each topic arrives with a preview of the next, so the interviewer can acknowledge the answer and ask the next question in one turn; `next_topic` only records the move. A move counts as asked once the interviewer says a question or puts one on screen. If it records a move and stays silent for 2.5 s, or only acknowledges, it is prompted to ask, and it cannot move again until it has. On the pipeline voices the server can see whether a reply contained any words, so a silent move is answered with the question at once. |
 | Fails cleanly | A provider error no retry can fix (out of credit, key rejected) ends the interview at once and saves what was said; other errors are retried at a measured pace and reported once. |
 | Stays on plan | A supervisor tracks which blueprint topics are covered and how much time is left. The model decides *when* to move on; the supervisor decides *what* comes next. |
 | Shows what it is asking | Questions and code snippets are pushed to the candidate's screen over a data channel as they are spoken. |
@@ -252,7 +261,9 @@ No agent hardcodes a model. Each one names a **tier**, and a tier maps to a mode
 | `WRITER` | Anything a human will hear or read verbatim | Claude Sonnet |
 | `ANALYST` | Multi-step reasoning over a full transcript | strong reasoning model |
 | `REASONING` | Small decisions with outsized leverage (the plan, the final report) | Claude Opus |
-| Realtime | The live voice conversation | `gpt-realtime` |
+| Realtime | The live voice conversation | `gpt-realtime`; without an OpenAI key, `claude-sonnet-5` (`PIPELINE_LLM_MODEL`) with ElevenLabs or local speech |
+
+Without an OpenAI key, the `NANO` and `FAST` tiers fall back to Claude Haiku and `ANALYST` to Claude Sonnet, so preparation and reports keep working on an Anthropic key alone.
 
 - **Every call is budgeted.** A `CostBudget` caps the spend and the call count per preparation and per analysis, and every tier has a hard output-token ceiling.
 - **Every call is recorded** in `llm_calls` with tokens, cost, latency, prompt version and status. The Operations page aggregates them by purpose and by prompt version, and flags prompt versions whose failure rate moved.
@@ -289,7 +300,7 @@ The **Operations** page is the single place to see what is wrong, without readin
 ## Security and privacy
 
 - **Sign-in:** Google OAuth for recruiters. Sessions are HTTP-only cookies.
-- **Invite links** are single-use bearer tokens. Only a hash is stored. Minting a new link revokes the old one, and links expire.
+- **Invite links** are bearer tokens for one interview: a link can be reopened until that interview is over, then it is spent. Only a hash is stored. Minting a new link revokes the old one, and links expire.
 - **Explicit consent** is required before anything is recorded. The consent text version and a hashed IP are stored with the grant.
 - **Rate limits** on joining an interview and on browser issue reports, keyed by a token hash.
 - **Opaque errors:** internal errors are never echoed to clients in production, and a candidate route cannot reveal whether an interview exists.
@@ -326,7 +337,8 @@ backend/
     domain/         pure logic: interview state machine, supervisor, time budget
     llm/            model gateway, tiers, providers, pricing, prompts
     realtime/       LiveKit agent worker, interviewer, conversation orchestration,
-                    silence watch, and the text interview CLI (make interview)
+                    voice provider choice (speech.py), local voice, silence
+                    watch, and the text interview CLI (make interview)
     schemas/        Pydantic contracts: blueprint, profile, transcript, report
     services/       preparation and analysis pipelines, interviews, issues,
                     provider health, storage, roles, documents, audit
@@ -356,6 +368,7 @@ make api                    # FastAPI on :8000
 make worker                 # Celery worker
 make beat                   # Celery scheduler
 make agent                  # voice interviewer
+make voice-models           # only for the free local voice: downloads Whisper and Kokoro once
 cd frontend && npm install && npm run dev   # console on :5173
 ```
 
@@ -400,4 +413,7 @@ make check      # ruff format --check, ruff, mypy, pytest
 ## Known limitations
 
 - **Recording needs LiveKit egress and S3.** `livekit-server --dev` has no egress, so local interviews run without a recording. The Operations page reports this as an issue rather than failing silently.
+- **The free local voice needs an Apple silicon Mac** (Whisper runs through MLX) and is slower than the hosted voices. Use it for trying the product, not for real candidates.
+- **Live-call cost is only recorded for OpenAI.** The Cost tab leaves out the interview itself on the ElevenLabs and local voices.
+- **An interviewer that dies mid-call is replaced only when the candidate reopens the link**, and the new one starts the conversation again from the first topic.
 - **No outbound email.** Invitations are composed for the recruiter to send from their own account.

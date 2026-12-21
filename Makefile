@@ -47,6 +47,10 @@ worker: ## Run the Celery worker
 agent: ## Run the LiveKit interviewer agent worker (on the host, not in Docker)
 	cd $(BACKEND) && PYTHONPATH=src uv run python -m screening.realtime.worker
 
+.PHONY: voice-models
+voice-models: ## Download the free local voice (Whisper ~1.6 GB, Kokoro ~350 MB), used when no OpenAI or ElevenLabs key is set
+	cd $(BACKEND) && uv sync --extra local-voice && VOICE_PROVIDER=local PYTHONPATH=src uv run python -c "from screening.realtime import speech; speech.prewarm({})"
+
 .PHONY: interview
 interview: ## Take an interview in the terminal: make interview [id=<id>] [sim=1] (no voice; changes nothing)
 	cd $(BACKEND) && PYTHONPATH=src uv run python -m screening.realtime.text_interview $(id) $(if $(sim),--simulate) $(if $(log),--log $(abspath $(log)))

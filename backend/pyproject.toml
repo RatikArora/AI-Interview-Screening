@@ -38,6 +38,7 @@ dependencies = [
     "structlog>=24.4",
     "tenacity>=9.0",
     "pdfplumber>=0.11",
+    "livekit-agents[anthropic,elevenlabs,openai,silero]>=1.0",
 ]
 
 [project.optional-dependencies]
@@ -45,6 +46,10 @@ agent = [
     # Installed separately: the agent worker is a distinct process with a
     # heavier dependency tree than the API.
     "livekit-agents[openai,silero]>=1.0",
+]
+local-voice = [
+    "kokoro-onnx>=0.6.1",
+    "mlx-whisper>=0.4.3",
 ]
 
 [dependency-groups]
@@ -126,7 +131,7 @@ module = "screening.domain.*"
 disallow_any_explicit = true
 
 [[tool.mypy.overrides]]
-module = ["celery.*", "boto3.*", "botocore.*", "livekit.*", "authlib.*", "docx.*", "reportlab.*"]
+module = ["celery.*", "boto3.*", "botocore.*", "livekit.*", "authlib.*", "docx.*", "reportlab.*", "mlx_whisper.*", "kokoro_onnx.*"]
 ignore_missing_imports = true
 
 # Celery's @shared_task is untyped, so every task would otherwise be reported as
