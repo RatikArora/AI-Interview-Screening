@@ -44,6 +44,7 @@ TITLES: dict[str, str] = {
     "agent_error": "Voice agent error",
     "conversation_hard_timeout": "Interview hit its hard time limit",
     "goodbye_not_drained": "Goodbye was cut off",
+    "session_close_timed_out": "Voice session did not close cleanly",
     "candidate_left": "Candidate left mid-interview",
     "media_unavailable": "Candidate's camera or microphone unavailable",
     "join_failed": "Candidate could not join",

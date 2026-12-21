@@ -351,10 +351,18 @@ class Interviewer(Agent):
         # chained topic after topic without the candidate getting a word in.
         # This makes waiting a rule the tool enforces, not a request.
         self._heard_since_topic = False
+        # Has the candidate spoken since the interviewer last did? Decides
+        # whether a show_on_screen call needs a spoken turn after it.
+        self._awaiting_reply = False
 
     def candidate_spoke(self) -> None:
         """Record that the candidate has said something since the last topic."""
         self._heard_since_topic = True
+        self._awaiting_reply = True
+
+    def interviewer_spoke(self) -> None:
+        """Record that the interviewer has started speaking."""
+        self._awaiting_reply = False
 
     @function_tool
     async def next_topic(self, context: RunContext[None]) -> str:
@@ -367,17 +375,32 @@ class Interviewer(Agent):
                 "silence goes on, gently ask whether they would like you to repeat "
                 "or rephrase it. Do not call next_topic again until they have spoken."
             )
-        elapsed = self._elapsed()
-        held = self._supervisor.held_seconds(elapsed)
-        topic = self._supervisor.next_topic(elapsed)
-        if topic is None:
-            remaining = self._supervisor.remaining_seconds(elapsed)
-            logger.info("topics_exhausted", remaining_seconds=remaining)
+        issued = await self._issue()
+        if issued is None:
             return (
                 "Nothing left to cover. Thank them properly, invite any last "
                 "question, then call finish_interview."
             )
+        return issued
 
+    async def issue_first_topic(self) -> str | None:
+        """Issue the opening topic up front, so the first question is the plan's.
+
+        Left to the model, it skipped next_topic after the greeting and asked
+        something of its own from the CV, and the planned warm-up then arrived
+        as an awkward U-turn several minutes in.
+        """
+        return await self._issue()
+
+    async def _issue(self) -> str | None:
+        elapsed = self._elapsed()
+        held = self._supervisor.held_seconds(elapsed)
+        topic = self._supervisor.next_topic(elapsed)
+        if topic is None:
+            logger.info(
+                "topics_exhausted", remaining_seconds=self._supervisor.remaining_seconds(elapsed)
+            )
+            return None
         self._heard_since_topic = False
         await self._on_topic(topic)
         logger.info(
@@ -390,15 +413,21 @@ class Interviewer(Agent):
         return describe(topic)
 
     @function_tool
-    async def show_on_screen(self, context: RunContext[None], question: str) -> str:
+    async def show_on_screen(self, context: RunContext[None], question: str) -> str | None:
         """Put the question you are asking on the candidate's screen.
 
         Call this every time you ask something substantial, with the question
         phrased exactly as you said it aloud.
         """
         await self._on_display(question)
-        logger.info("displayed", chars=len(question))
-        return "On screen."
+        logger.info("displayed", chars=len(question), awaiting_reply=self._awaiting_reply)
+        # Any tool output makes the model take another turn. When it has just
+        # spoken the question, that turn was used to ask it a second time, so
+        # nothing is returned. When this call was its whole response to an
+        # answer, returning nothing left the candidate in silence.
+        if not self._awaiting_reply:
+            return None
+        return "On screen. You have not spoken since their last answer: respond to it aloud now."
 
     @function_tool
     async def show_code(self, context: RunContext[None], snippet_id: str) -> str:
@@ -422,11 +451,12 @@ class Interviewer(Agent):
         )
 
     @function_tool
-    async def finish_interview(self, context: RunContext[None], reason: str) -> str:
+    async def finish_interview(self, context: RunContext[None], reason: str) -> None:
         """End the interview once everything is covered, or if they ask to stop."""
         logger.info("interviewer_finished", reason=reason[:120])
         await self._on_finish(reason)
-        return "Interview closed."
+        # Nothing returned: output would make the model speak again, and it
+        # followed its goodbye with a second "The interview is now complete."
 
 
 __all__ = [

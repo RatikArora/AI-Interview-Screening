@@ -230,10 +230,12 @@ async def _conduct_conversationally(
 
     recording: dict[str, str] = {}
 
-    async def begin_recording() -> None:
+    async def begin_recording() -> bool:
         started = await start_recording(interview_id, context.room.name)
-        if started is not None:
-            recording["egress_id"], recording["key"] = started
+        if started is None:
+            return False
+        recording["egress_id"], recording["key"] = started
+        return True
 
     from screening.domain.state_machine import EndReason
     from screening.realtime.session import InterviewRecord
@@ -264,6 +266,7 @@ async def _conduct_conversationally(
             "interview_transcript_captured",
             turns=len(record.turns),
             end_reason=record.end_reason.value,
+            live_usage=record.live_usage,
         )
         await asyncio.shield(
             _finish(interview_id, record, recording, stop_recording, persist_interview_record)

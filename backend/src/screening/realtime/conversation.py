@@ -20,6 +20,7 @@ answer a question instead of talking past it.
 from __future__ import annotations
 
 import asyncio
+import time
 from collections.abc import Awaitable, Callable
 from typing import Any
 
@@ -41,6 +42,7 @@ from screening.llm.pricing import RealtimeUsage
 from screening.realtime.channel import CandidateChannel, Inbound, parse_inbound, section_label
 from screening.realtime.interviewer import Interviewer, build_instructions
 from screening.realtime.session import Clock, InterviewRecord
+from screening.realtime.silence import INSTRUCTIONS, SilenceWatch
 from screening.schemas.blueprint import InterviewBlueprint
 from screening.schemas.profile import RoleSpec
 from screening.schemas.transcript import EventType, InterviewEvent, Speaker, TurnKind
@@ -122,11 +124,13 @@ ENDPOINTING: EndpointingOptions = {"min_delay": 0.8, "max_delay": 6.0}
 # A cap on how long we will wait for the goodbye to finish playing, not a
 # schedule. Only reached if the model keeps generating after it said it was done.
 GOODBYE_DRAIN_SECONDS = 30.0
+SESSION_CLOSE_SECONDS = 10.0
 
 # How long a candidate may be gone before the interview is ended as left. Long
 # enough to ride out a dropped Wi-Fi connection, short enough that the report
 # is not held up.
 CANDIDATE_LEFT_GRACE_SECONDS = 30.0
+
 
 _FOCUS_EVENTS = {
     Inbound.FOCUS_LOST: EventType.FOCUS_LOST,
@@ -326,6 +330,8 @@ async def conduct(
         },
     )
 
+    silence = SilenceWatch(time.monotonic())
+
     def _track(coro: Any) -> None:
         task = asyncio.create_task(coro)
         presence_tasks.add(task)
@@ -337,6 +343,7 @@ async def conduct(
         # timed out. Each one is dead air for the candidate, so it is tracked.
         error = getattr(event, "error", event)
         logger.warning("agent_error", error=str(error)[:300])
+        silence.model_failed(time.monotonic())
         _track(
             record_issue(
                 "agent_error",
@@ -379,11 +386,11 @@ async def conduct(
 
     @session.on("session_usage_updated")
     def _on_usage(event: SessionUsageUpdatedEvent) -> None:
-        # The only place the live half of the bill exists. It fires repeatedly
-        # with running totals, so the last one wins rather than accumulating.
+        # The only place the live half of the bill exists. It fires about once a
+        # second with running totals, so the last one wins and nothing is logged
+        # here; the total is logged once when the interview ends.
         for model_usage in getattr(event.usage, "model_usage", ()):
             record.live_usage = _usage_of(model_usage)
-        logger.info("realtime_usage", usage=str(event.usage)[:400])
 
     # A candidate who closes the tab or clicks Leave used to leave the
     # interviewer talking to an empty room until the hard timeout, and if the
@@ -446,6 +453,8 @@ async def conduct(
 
     @session.on("user_state_changed")
     def _on_user_state(event: Any) -> None:
+        new_state = str(getattr(event, "new_state", ""))
+        silence.user_state(new_state, time.monotonic())
         # One per topic, on the first word only. What a recruiter wants to see is
         # how long someone sat with the question before answering it, and a
         # second onset mid-answer is a breath, not a second think.
@@ -472,6 +481,9 @@ async def conduct(
     @session.on("agent_state_changed")
     def _on_agent_state(event: Any) -> None:
         state = str(getattr(event, "new_state", ""))
+        silence.agent_state(state, time.monotonic())
+        if state == "speaking":
+            agent.interviewer_spoke()
         presence = {"speaking": "speaking", "listening": "listening", "thinking": "listening"}.get(
             state, "idle"
         )
@@ -488,16 +500,39 @@ async def conduct(
     await context.wait_for_participant()
     logger.info("candidate_present")
     if consent_already_granted:
-        await on_recording_start()
-        record.events.append(
-            InterviewEvent(type=EventType.RECORDING_STARTED, at_ms=clock.now_ms(), detail={})
-        )
+        # Not awaited: starting egress can take as long as LiveKit's request
+        # timeout (23 s when egress is down), and the candidate sat in silence
+        # for all of it before the greeting.
+        async def _start_recording() -> None:
+            if await on_recording_start():
+                record.events.append(
+                    InterviewEvent(
+                        type=EventType.RECORDING_STARTED, at_ms=clock.now_ms(), detail={}
+                    )
+                )
+
+        _track(_start_recording())
 
     # One instruction, once. This used to fire while the model was already
     # greeting, and the candidate heard "Hi Ratik, good to have you here"
     # restarted three times in thirty seconds.
-    session.generate_reply(instructions=opening_instructions(blueprint, candidate_name))
+    first_topic = await agent.issue_first_topic()
+    session.generate_reply(
+        instructions=opening_instructions(blueprint, candidate_name, first_topic=first_topic)
+    )
 
+    async def _break_silences() -> None:
+        while not finished.is_set():
+            await asyncio.sleep(1)
+            nudge = silence.due(time.monotonic())
+            if nudge is None:
+                continue
+            logger.info("silence_nudge", kind=nudge.value)
+            # No tools: given next_topic, the model used a check-in to jump
+            # topics just as the candidate began to answer.
+            session.generate_reply(instructions=INSTRUCTIONS[nudge], tool_choice="none")
+
+    watcher = asyncio.create_task(_break_silences())
     try:
         await asyncio.wait_for(finished.wait(), timeout=_hard_timeout(blueprint))
     except TimeoutError:
@@ -511,6 +546,7 @@ async def conduct(
             interview_id=interview_id,
         )
     finally:
+        watcher.cancel()
         # `aclose` force-interrupts whatever is playing. Since `finish_interview`
         # arrives in the same turn as the goodbye, closing straight away cut the
         # last sentence off in the candidate's ear — the final thing one of them
@@ -529,7 +565,19 @@ async def conduct(
                 interview_id=interview_id,
             )
         await channel.status("ended")
-        await session.aclose()
+        # Bounded for the same reason as the drain: a reply stuck mid-generation
+        # held the close open and the transcript never reached Postgres.
+        try:
+            await asyncio.wait_for(session.aclose(), timeout=SESSION_CLOSE_SECONDS)
+        except TimeoutError:
+            logger.warning("session_close_timed_out")
+            await record_issue(
+                "session_close_timed_out",
+                "The voice session did not close cleanly; the transcript was saved anyway.",
+                severity="warning",
+                source="agent",
+                interview_id=interview_id,
+            )
 
     uncovered = supervisor.uncovered_questions()
     if uncovered:
@@ -537,35 +585,42 @@ async def conduct(
     return record
 
 
-def opening_instructions(blueprint: InterviewBlueprint, candidate_name: str) -> str:
+def opening_instructions(
+    blueprint: InterviewBlueprint, candidate_name: str, *, first_topic: str | None = None
+) -> str:
     """What the interviewer says before the first real topic.
 
     The generated introduction is one personalised line; on its own it left
     candidates not knowing who was talking, how long this would take, or what
     was expected of them. This wraps it in a short, fixed briefing so every
-    interview starts the same, clear way.
+    interview starts the same, clear way. The waiting room already explains the
+    format in writing, so this stays brief: a long spoken preamble ran to fifty
+    seconds before the candidate said a word.
     """
     first_name = (candidate_name or "").split()[0] if (candidate_name or "").strip() else ""
-    return (
+    text = (
         "Open the interview in English with a short, warm briefing, in your own "
-        "words, as natural speech in at most five or six short sentences:\n"
+        "words, as natural speech in four short sentences, under twenty-five seconds:\n"
         f"1. Greet {first_name or 'them'} by name and say you are an AI interviewer "
-        f"running a first-round screen for the {blueprint.role_title} role.\n"
-        "2. Use the personal line under 'How you open' to show you have read their CV.\n"
-        f"3. Explain the format: about {blueprint.total_minutes} minutes, a relaxed "
-        "conversation about things they have actually done, a few topics in turn, "
-        "with the current topic shown on their screen.\n"
-        "4. Say what helps: answer in their own words, concrete examples are "
-        "great, it is fine to take a moment to think, to ask you to repeat or "
-        "rephrase, or to say they don't know.\n"
-        "5. Mention that a person on the hiring team reviews the conversation "
-        "afterwards and makes every decision.\n"
-        "6. End by asking if they are ready to begin, or how they are doing today.\n"
-        "That last easy question is the ONLY thing you ask before your first real "
-        "topic. Do NOT call next_topic yet, and do not ask anything from your "
-        "prepared topics, or anything you make up, until they have replied at "
-        "least once. Do not repeat the greeting."
+        f"running a first-round screen for the {blueprint.role_title} role, using the "
+        "personal line under 'How you open' to show you have read their CV.\n"
+        f"2. Explain the format: about {blueprint.total_minutes} minutes, a relaxed "
+        "conversation about things they have actually done, topics shown on screen.\n"
+        "3. Say it is fine to take a moment, to ask you to repeat, or to say they "
+        "don't know, and that a person on the hiring team reviews it and decides.\n"
+        "4. Ask if they are ready to begin.\n"
+        "That is the ONLY question before the first topic. Wait for their reply. "
+        "Do not repeat the greeting."
     )
+    if first_topic:
+        text += (
+            "\nOnce they have replied, go straight into this first topic. It is "
+            "already issued, so do not call next_topic for it, and do not ask "
+            f"anything else first:\n{first_topic}"
+        )
+    else:
+        text += " Once they have replied, call next_topic and ask the topic it gives you."
+    return text
 
 
 def _hard_timeout(blueprint: InterviewBlueprint) -> float:

@@ -23,8 +23,19 @@ def test_the_opening_says_who_what_and_how_long() -> None:
 
 def test_no_real_question_before_they_have_spoken() -> None:
     text = opening_instructions(_bp(), "Aarav Demo")  # type: ignore[arg-type]
-    assert "Do NOT call next_topic yet" in text
+    assert "ONLY question before the first topic" in text
+    assert "Wait for their reply" in text
     assert "Do not repeat the greeting" in text
+
+
+def test_the_first_question_is_the_planned_one() -> None:
+    text = opening_instructions(
+        _bp(),  # type: ignore[arg-type]
+        "Aarav Demo",
+        first_topic="Warm-up: what do you enjoy outside work?",
+    )
+    assert "Warm-up: what do you enjoy outside work?" in text
+    assert "do not call next_topic for it" in text
 
 
 def test_a_missing_name_does_not_break_the_greeting() -> None:

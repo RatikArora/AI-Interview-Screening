@@ -8,6 +8,8 @@ A first-round screening interviewer that speaks with candidates in real time, th
 | --- | --- |
 | ![Role picker](docs/screenshots/role-picker.jpg) | ![Roles](docs/screenshots/roles.jpg) |
 
+![Report](docs/screenshots/report.jpg)
+
 ![Operations](docs/screenshots/operations.jpg)
 
 ---
@@ -188,6 +190,9 @@ sequenceDiagram
 | Waits for the candidate to finish | Silero VAD with an 0.8 s silence threshold, and endpointing that waits 0.8–6 s depending on how complete the sentence sounds. Slow speakers are not cut off. |
 | Stops when interrupted | Barge-in after 0.5 s of candidate speech. The agent yields the floor mid-sentence. |
 | Never skips ahead | The `next_topic` tool refuses until the candidate has said something since the last topic, so the model cannot chain questions over silence. |
+| Starts on plan | The first topic is issued before the greeting, so the opening question is the planned one rather than something the model improvised from the CV. |
+| Never leaves dead air | A silence watch checks in after 20 s of quiet, retries until it is actually heard, and after a model error or reconnect apologises and repeats the question. |
+| Asks once | Any tool output makes the realtime model take another turn, which used to repeat the question or say goodbye twice. So `finish_interview` returns nothing, and `show_on_screen` asks for a spoken turn only when the interviewer has not yet replied to the candidate. |
 | Stays on plan | A supervisor tracks which blueprint topics are covered and how much time is left. The model decides *when* to move on; the supervisor decides *what* comes next. |
 | Shows what it is asking | Questions and code snippets are pushed to the candidate's screen over a data channel as they are spoken. |
 | Handles people leaving | If the candidate disconnects, a 30 s grace period allows a reconnect. After that, the interview ends through the normal path: drain, persist, report. |
