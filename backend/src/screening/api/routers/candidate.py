@@ -121,11 +121,9 @@ async def _interview_for(db: AsyncSession, token: str) -> Interview:
         raise InviteError(_REJECTED)
 
     status = InterviewStatus(interview.status)
-    # A consumed token still works while the interview is running, so a dropped
-    # connection can be rejoined. Once it is over, the link is spent.
-    if interview.invite_consumed_at is not None and status is not InterviewStatus.IN_PROGRESS:
-        logger.info("invite_rejected", interview_id=interview.id, reason="already_used")
-        raise InviteError(_REJECTED)
+    # The status alone decides. A link that has been opened still works until
+    # the interview is over: a dropped connection can be rejoined, and a
+    # candidate whose interviewer never arrived can try again.
     if status not in JOINABLE:
         logger.info("invite_rejected", interview_id=interview.id, reason=f"status_{status.value}")
         raise InviteError(_REJECTED)
