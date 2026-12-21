@@ -405,22 +405,7 @@ async def conduct(
     # One instruction, once. This used to fire while the model was already
     # greeting, and the candidate heard "Hi Ratik, good to have you here"
     # restarted three times in thirty seconds.
-    session.generate_reply(
-        instructions=(
-            "Open the interview in English, using the wording under 'How you open' "
-            "in your own words. Then hand them the floor with something easy — how "
-            "they are, how their day has been. That is the ONLY thing you ask before "
-            "your first real topic: not a question about their work, their "
-            "background, or anything resembling an interview question, prepared or "
-            "invented. If you feel like asking something to fill the silence, don't "
-            "— wait for next_topic instead. Do NOT call next_topic yet, and do not "
-            "ask anything from your prepared topics — or anything you make up "
-            "yourself — until they have spoken at least once. Greeting someone and "
-            "firing a technical question in the same breath gives them no moment to "
-            "settle, and it is the first thing they will remember about us. Do not "
-            "repeat the greeting."
-        )
-    )
+    session.generate_reply(instructions=opening_instructions(blueprint, candidate_name))
 
     try:
         await asyncio.wait_for(finished.wait(), timeout=_hard_timeout(blueprint))
@@ -447,6 +432,37 @@ async def conduct(
     return record
 
 
+def opening_instructions(blueprint: InterviewBlueprint, candidate_name: str) -> str:
+    """What the interviewer says before the first real topic.
+
+    The generated introduction is one personalised line; on its own it left
+    candidates not knowing who was talking, how long this would take, or what
+    was expected of them. This wraps it in a short, fixed briefing so every
+    interview starts the same, clear way.
+    """
+    first_name = (candidate_name or "").split()[0] if (candidate_name or "").strip() else ""
+    return (
+        "Open the interview in English with a short, warm briefing, in your own "
+        "words, as natural speech in at most five or six short sentences:\n"
+        f"1. Greet {first_name or 'them'} by name and say you are an AI interviewer "
+        f"running a first-round screen for the {blueprint.role_title} role.\n"
+        "2. Use the personal line under 'How you open' to show you have read their CV.\n"
+        f"3. Explain the format: about {blueprint.total_minutes} minutes, a relaxed "
+        "conversation about things they have actually done, a few topics in turn, "
+        "with the current topic shown on their screen.\n"
+        "4. Say what helps: answer in their own words, concrete examples are "
+        "great, it is fine to take a moment to think, to ask you to repeat or "
+        "rephrase, or to say they don't know.\n"
+        "5. Mention that a person on the hiring team reviews the conversation "
+        "afterwards and makes every decision.\n"
+        "6. End by asking if they are ready to begin, or how they are doing today.\n"
+        "That last easy question is the ONLY thing you ask before your first real "
+        "topic. Do NOT call next_topic yet, and do not ask anything from your "
+        "prepared topics, or anything you make up, until they have replied at "
+        "least once. Do not repeat the greeting."
+    )
+
+
 def _hard_timeout(blueprint: InterviewBlueprint) -> float:
     """A backstop, not a schedule.
 
@@ -456,4 +472,4 @@ def _hard_timeout(blueprint: InterviewBlueprint) -> float:
     return blueprint.total_minutes * 60 * 2.5
 
 
-__all__ = ["ENDPOINTING", "build_realtime_session", "conduct"]
+__all__ = ["ENDPOINTING", "build_realtime_session", "conduct", "opening_instructions"]
