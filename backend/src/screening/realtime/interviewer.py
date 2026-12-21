@@ -252,6 +252,7 @@ def build_instructions(
     # for recruiters to read; it just no longer argues with this file at runtime.
     sections = [
         INSTRUCTIONS,
+        TURN_TAKING,
         f"# Who you are meeting\n{candidate_name}, for {blueprint.role_title}.\n"
         f"You have already read their CV — never ask them to introduce "
         f"themselves or to walk through their career.",
@@ -308,6 +309,20 @@ def describe(topic: Topic) -> str:
     return "\n".join(parts)
 
 
+TURN_TAKING = """# Taking turns — the most important rule
+This is a real back-and-forth conversation, like two people on a call.
+- Ask ONE question, then stop talking completely and wait. Never ask two
+  questions in a row, and never move on before they have answered.
+- While they talk, listen. Do not interrupt; let them finish their thought.
+- When they finish, respond to what they actually said: a short, genuine
+  acknowledgement, and, if it helps, one easy follow-up about it. Only call
+  next_topic once they have answered and you have nothing more to ask.
+- If they ask you something, answer it briefly before going on.
+- If they go quiet, wait. After a long pause, offer to repeat or rephrase.
+- Keep each of your turns short: two or three sentences at most.
+"""
+
+
 class Interviewer(Agent):
     """Holds the conversation; asks the supervisor what to cover."""
 
@@ -331,10 +346,27 @@ class Interviewer(Agent):
         self._on_display = on_display
         self._on_code = on_code
         self._snippets = snippets or {}
+        # Has the candidate said anything since the last topic went out? The
+        # model was told to wait for an answer and, in practice, sometimes
+        # chained topic after topic without the candidate getting a word in.
+        # This makes waiting a rule the tool enforces, not a request.
+        self._heard_since_topic = False
+
+    def candidate_spoke(self) -> None:
+        """Record that the candidate has said something since the last topic."""
+        self._heard_since_topic = True
 
     @function_tool
     async def next_topic(self, context: RunContext[None]) -> str:
         """Get the next thing to cover. Call when you have what you need on the current one."""
+        if not self._heard_since_topic:
+            logger.info("next_topic_refused", reason="candidate has not spoken")
+            return (
+                "Not yet: the candidate has not said anything since your last "
+                "question. Stop talking now and wait for them to answer. If the "
+                "silence goes on, gently ask whether they would like you to repeat "
+                "or rephrase it. Do not call next_topic again until they have spoken."
+            )
         elapsed = self._elapsed()
         held = self._supervisor.held_seconds(elapsed)
         topic = self._supervisor.next_topic(elapsed)
@@ -346,6 +378,7 @@ class Interviewer(Agent):
                 "question, then call finish_interview."
             )
 
+        self._heard_since_topic = False
         await self._on_topic(topic)
         logger.info(
             "topic_issued",

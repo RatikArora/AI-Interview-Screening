@@ -312,6 +312,8 @@ async def conduct(
         if not text:
             return
         is_candidate = str(getattr(event.item, "role", "")) == "user"
+        if is_candidate:
+            agent.candidate_spoke()
         topic = supervisor.current
         if not is_candidate:
             # What the candidate is actually being asked, on their screen, in
@@ -362,6 +364,10 @@ async def conduct(
         # One per topic, on the first word only. What a recruiter wants to see is
         # how long someone sat with the question before answering it, and a
         # second onset mid-answer is a breath, not a second think.
+        if str(getattr(event, "new_state", "")) == "speaking":
+            # Voice activity counts as speaking too, so a transcript that comes
+            # back empty can never lock the interview on one topic.
+            agent.candidate_spoke()
         topic = supervisor.current
         if str(getattr(event, "new_state", "")) != "speaking" or topic is None:
             return
