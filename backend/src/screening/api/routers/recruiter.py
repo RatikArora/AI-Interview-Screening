@@ -47,7 +47,7 @@ from screening.services.interviews.invite_email import compose as compose_invite
 from screening.services.interviews.invite_email import expires_in_days as invite_expires_in_days
 from screening.services.interviews.invites import candidate_url, expiry_from_now, mint_token
 from screening.services.interviews.status import InterviewStatus, ensure_transition
-from screening.services.roles import fetch_postings, import_postings
+from screening.services.roles import SOURCE, fetch_postings, import_postings
 from screening.services.storage import PLAYBACK_URL_TTL_SECONDS, list_recordings, playback_url
 from screening.workers.tasks import (
     analyse_interview_task,
@@ -314,7 +314,7 @@ async def import_roles(
         actor=recruiter,
         action=audit.Action.ROLES_IMPORTED,
         entity_type="role",
-        entity_id="ashby",
+        entity_id=SOURCE,
         added=added,
         updated=updated,
     )

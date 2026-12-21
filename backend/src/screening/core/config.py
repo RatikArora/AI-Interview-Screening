@@ -158,9 +158,9 @@ class Settings(BaseSettings):
     # how colleagues talk. Widen it per deployment; do not narrow it to one.
     interview_languages: list[str] = ["en", "hi"]
 
-    # Ashby's public job-board name, the last path segment of the careers
-    # embed. The careers page renders its listings from this same endpoint.
-    ashby_job_board: str = "your-company"
+    # Public jobs listing to import roles from. Each linked /jobs/<id> page must
+    # publish a schema.org JobPosting block (see services/roles.py).
+    jobs_board_url: str = "https://otavo.ai/jobs"
 
     # --- interview policy ---
     default_interview_minutes: int = 15

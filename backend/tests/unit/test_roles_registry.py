@@ -1,4 +1,4 @@
-"""The roles registry, and importing it from the applicant tracking system.
+"""The roles registry, and importing it from the public jobs board.
 
 Two behaviours carry real consequences and are worth pinning: what gets let
 through from the job board, and what a re-import is allowed to overwrite. A
@@ -10,6 +10,7 @@ re-deriving something that did not change.
 from __future__ import annotations
 
 import asyncio
+import json
 from typing import Any
 
 import pytest
@@ -17,7 +18,14 @@ import pytest
 from screening.api.routers.recruiter import CreateInterviewRequest, _role_for
 from screening.core.errors import NotFoundError, ValidationError
 from screening.db.models import Role
-from screening.services.roles import Posting, import_postings, plain_text, postings_from
+from screening.services.roles import (
+    SOURCE,
+    Posting,
+    import_postings,
+    job_ids,
+    plain_text,
+    posting_from_page,
+)
 
 REAL_DESCRIPTION = (
     "You will own regression testing for each release of our web application. "
@@ -29,62 +37,109 @@ REAL_DESCRIPTION = (
 
 
 def _job(**overrides: Any) -> dict[str, Any]:
-    job = {
-        "id": "posting-1",
+    job: dict[str, Any] = {
+        "@context": "https://schema.org",
+        "@type": "JobPosting",
         "title": "Quality Assurance Engineer",
-        "department": "Engineering & Quality",
-        "location": "Bangalore, India",
-        "descriptionHtml": f"<p>{REAL_DESCRIPTION}</p>",
+        "occupationalCategory": "Engineering & Quality",
+        "description": REAL_DESCRIPTION,
+        "jobLocation": {
+            "@type": "Place",
+            "address": {"@type": "PostalAddress", "addressLocality": "Bangalore, India"},
+        },
     }
     job.update(overrides)
     return job
 
 
+def _page(*blocks: Any) -> str:
+    """A job page as the site serves it: the posting rides in ld+json."""
+    scripts = "".join(
+        f'<script type="application/ld+json">{json.dumps(b)}</script>' for b in blocks
+    )
+    return f"<html><head>{scripts}</head><body><h1>Job</h1></body></html>"
+
+
+def _posting_of(*blocks: Any, job_id: str = "cmxposting00000001") -> Posting | None:
+    return posting_from_page(_page(*blocks), job_id=job_id)
+
+
 # --- what comes off the board -------------------------------------------------
 
 
+def test_listing_links_become_job_ids_once_each_in_order() -> None:
+    html = (
+        '<a href="/jobs/cmxrday1800bh01qn23kqwjqk">A</a>'
+        '<a href="/jobs/cmxrdxem300th01qnp1ns1jik">B</a>'
+        '<a href="/jobs/cmxrday1800bh01qn23kqwjqk">A again</a>'
+        '<a href="/jobs">all jobs</a>'
+    )
+    assert job_ids(html) == ["cmxrday1800bh01qn23kqwjqk", "cmxrdxem300th01qnp1ns1jik"]
+
+
 def test_a_real_posting_is_imported_with_its_department() -> None:
-    [posting] = postings_from({"jobs": [_job()]})
+    posting = _posting_of(_job())
+    assert posting is not None
     assert posting.title == "Quality Assurance Engineer"
     assert posting.department == "Engineering & Quality"
     assert posting.location == "Bangalore, India"
-    assert posting.external_id == "posting-1"
+    assert posting.external_id == "otavo:cmxposting00000001"
+
+
+def test_the_posting_is_found_among_other_structured_data() -> None:
+    """Pages also carry Organization / BreadcrumbList blocks, sometimes as a list."""
+    posting = _posting_of({"@type": "Organization", "name": "x"}, [{"@type": "X"}, _job()])
+    assert posting is not None
+
+
+def test_a_page_without_a_posting_is_skipped() -> None:
+    assert _posting_of({"@type": "Organization", "name": "x"}) is None
+    assert (
+        posting_from_page('<script type="application/ld+json">{not json</script>', job_id="x")
+        is None
+    )
 
 
 def test_the_apply_anyway_catch_all_is_not_a_role() -> None:
     """A job board can carry one; it has no description to build questions
     from, and it would become an interview about nothing."""
-    jobs = [
-        _job(id="a", title="Are you an Example Enthusiast? Apply here!"),
-        _job(id="b", title="General Application"),
-        _job(id="c", title="Zealous to join but can't find a role?"),
-    ]
-    assert postings_from({"jobs": jobs}) == []
+    for title in (
+        "Are you an Example Enthusiast? Apply here!",
+        "General Application",
+        "Zealous to join but can't find a role?",
+    ):
+        assert _posting_of(_job(title=title)) is None
 
 
 def test_a_posting_with_a_thin_description_is_skipped() -> None:
     """Preparation cannot derive competencies from a sentence."""
-    assert postings_from({"jobs": [_job(descriptionHtml="<p>Come work with us!</p>")]}) == []
+    assert _posting_of(_job(description="<p>Come work with us!</p>")) is None
 
 
 def test_an_untitled_posting_is_skipped() -> None:
-    assert postings_from({"jobs": [_job(title="  ")]}) == []
+    assert _posting_of(_job(title="  ")) is None
 
 
-def test_an_empty_board_is_not_an_error() -> None:
-    assert postings_from({"jobs": []}) == []
-    assert postings_from({}) == []
-
-
-def test_a_posting_with_no_id_still_gets_a_stable_one() -> None:
+def test_the_id_is_stable_across_imports() -> None:
     """Without it the same opening would be re-added on every import."""
-    [first] = postings_from({"jobs": [_job(id=None)]})
-    [second] = postings_from({"jobs": [_job(id=None)]})
+    first, second = _posting_of(_job()), _posting_of(_job())
+    assert first is not None and second is not None
     assert first.external_id == second.external_id
 
 
+def _place(city: str) -> dict[str, Any]:
+    return {"address": {"addressLocality": city, "addressCountry": "IN"}}
+
+
+def test_several_locations_are_joined() -> None:
+    posting = _posting_of(_job(jobLocation=[_place("Delhi NCR"), _place("Mumbai")]))
+    assert posting is not None
+    assert posting.location == "Delhi NCR, IN / Mumbai, IN"
+
+
 def test_blank_department_and_location_become_absent_rather_than_empty() -> None:
-    [posting] = postings_from({"jobs": [_job(department="", location="")]})
+    posting = _posting_of(_job(occupationalCategory="", jobLocation=None))
+    assert posting is not None
     assert posting.department is None
     assert posting.location is None
 
@@ -163,7 +218,7 @@ def test_an_unseen_posting_is_added_to_the_registry() -> None:
     assert (added, updated) == (1, 0)
     [role] = session.added
     assert role.in_registry is True
-    assert role.source == "ashby"
+    assert role.source == SOURCE
     assert role.external_id == "posting-1"
 
 

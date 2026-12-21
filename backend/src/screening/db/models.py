@@ -73,7 +73,7 @@ class Role(Base, UUIDPrimaryKeyMixin, TimestampMixin):
     role_spec: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
     created_by_id: Mapped[str] = mapped_column(ForeignKey("recruiters.id", ondelete="RESTRICT"))
 
-    # "manual" or the name of the system it came from, e.g. "ashby".
+    # "manual" or the name of the system it came from, e.g. "otavo".
     source: Mapped[str] = mapped_column(String(30), default="manual", server_default="manual")
     # The posting id in that system, so a re-import updates rather than duplicates.
     external_id: Mapped[str | None] = mapped_column(String(120), unique=True, index=True)

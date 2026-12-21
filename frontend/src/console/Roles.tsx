@@ -67,7 +67,7 @@ export function Roles() {
             className="btn btn-secondary"
             style={{ fontSize: 13, padding: "10px 16px" }}
           >
-            {busy ? "Checking the job board…" : "Import from careers page"}
+            {busy ? "Checking otavo.ai…" : "Import from otavo.ai"}
           </button>
           <button
             onClick={() => setAdding((open) => !open)}
@@ -115,7 +115,7 @@ export function Roles() {
           <div>
             <div style={{ fontSize: 15, fontWeight: 600 }}>{role.title}</div>
             <div style={{ fontSize: 12, color: "var(--muted)", marginTop: 3 }}>
-              {[role.department, role.location, role.source === "ashby" ? "from careers page" : null]
+              {[role.department, role.location, role.source === "otavo" ? "from otavo.ai" : null]
                 .filter(Boolean)
                 .join(" · ")}
             </div>
@@ -146,7 +146,7 @@ export function Roles() {
 
       {roles.length === 0 && (
         <p style={{ fontSize: 14, color: "var(--muted)", paddingTop: 18, textWrap: "pretty" }}>
-          Nothing here yet. Import what is open on the careers page, or add one by hand.
+          Nothing here yet. Import what is open on otavo.ai, or add one by hand.
         </p>
       )}
     </div>
