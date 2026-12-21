@@ -146,6 +146,10 @@ class Settings(BaseSettings):
     console_url: str = "http://localhost:5173"
     # Only Workspace accounts on this domain may sign in.
     allowed_email_domain: str = "example.com"
+    # Local only: let ANY verified Google account sign in, personal Gmail
+    # included, ignoring the domain above. A recruiter session reads every
+    # candidate's data, so this is refused at startup outside APP_ENV=local.
+    allow_any_google_account: bool = False
     session_ttl_hours: int = 12
 
     # Transcribes the candidate's side of a live interview. Not the same choice
@@ -246,6 +250,11 @@ class Settings(BaseSettings):
         return self.app_env == "local"
 
     @property
+    def any_google_account(self) -> bool:
+        """Whether sign-in skips the Workspace domain check. Never off local."""
+        return self.allow_any_google_account and self.is_local
+
+    @property
     def sync_database_url(self) -> str:
         """Alembic and Celery run through psycopg3's synchronous driver."""
         return self.database_url.replace("+asyncpg", "+psycopg")
@@ -259,6 +268,8 @@ class Settings(BaseSettings):
             problems.append("secret_key is still the development default")
         if self.debug:
             problems.append("debug must be disabled")
+        if self.allow_any_google_account:
+            problems.append("allow_any_google_account is for local development only")
         for name in ("livekit_url",):
             if not getattr(self, name):
                 problems.append(f"{name} is not set")

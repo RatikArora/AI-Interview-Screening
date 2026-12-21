@@ -88,13 +88,13 @@ def test_case_and_surrounding_whitespace_are_normalised() -> None:
 
 def test_another_domain_is_refused() -> None:
     with pytest.raises(AuthenticationError):
-        authorise_email("someone@gmail.com")
+        authorise_email("someone@gmail.com", any_account=False)
 
 
 def test_a_lookalike_domain_is_refused() -> None:
     """A near miss on the domain is the whole access-control model missing."""
     with pytest.raises(AuthenticationError):
-        authorise_email("attacker@example.com.evil.com")
+        authorise_email("attacker@example.com.evil.com", any_account=False)
 
 
 def test_an_empty_address_is_refused() -> None:
@@ -104,4 +104,10 @@ def test_an_empty_address_is_refused() -> None:
 
 def test_an_address_with_no_at_sign_is_refused() -> None:
     with pytest.raises(AuthenticationError):
-        authorise_email("example.com")
+        authorise_email("example.com", any_account=False)
+
+
+def test_locally_any_verified_address_may_hold_a_session() -> None:
+    assert authorise_email("  Someone@Gmail.com ", any_account=True) == "someone@gmail.com"
+    with pytest.raises(AuthenticationError):
+        authorise_email("not-an-address", any_account=True)

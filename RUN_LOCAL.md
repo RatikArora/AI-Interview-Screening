@@ -62,7 +62,8 @@ cd frontend && npm run dev
 ## Sign in as recruiter (local only)
 
 The app only supports Google OAuth. Either configure `GOOGLE_CLIENT_ID` /
-`GOOGLE_CLIENT_SECRET` (redirect URI `http://localhost:8000/api/v1/auth/google/callback`),
+`GOOGLE_CLIENT_SECRET` (redirect URI `http://localhost:8000/api/v1/auth/google/callback`;
+set `ALLOW_ANY_GOOGLE_ACCOUNT=true` to let personal Gmail accounts in locally),
 or, on a local database only, mint a session with `screening.core.security.issue_session`
 for a recruiter row and set it as the `screening_session` cookie on
 http://localhost:5173. That helper is deliberately not part of the repo.

@@ -196,7 +196,10 @@ class AuthMode(StrictModel):
 
 @router.get("/mode", response_model=AuthMode)
 async def mode() -> AuthMode:
-    return AuthMode(google=sso_configured(), domain=settings.allowed_email_domain)
+    # Empty when any Google account may sign in (local only), so the screen
+    # does not name a Workspace that is not being enforced.
+    domain = "" if settings.any_google_account else settings.allowed_email_domain
+    return AuthMode(google=sso_configured(), domain=domain)
 
 
 @router.post("/logout")

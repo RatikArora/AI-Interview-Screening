@@ -55,20 +55,25 @@ def new_state() -> str:
     return secrets.token_urlsafe(32)
 
 
-def authorisation_url(state: str) -> str:
-    return f"{_AUTHORISE_URL}?" + urlencode(
-        {
-            "client_id": settings.google_client_id,
-            "redirect_uri": settings.google_redirect_uri,
-            "response_type": "code",
-            "scope": "openid email profile",
-            "state": state,
-            # Restricts the account chooser to the company's Workspace. A
-            # convenience, not a control — `hd` is verified again below.
-            "hd": settings.allowed_email_domain,
-            "prompt": "select_account",
-        }
-    )
+def authorisation_url(state: str, *, any_account: bool | None = None) -> str:
+    params = {
+        "client_id": settings.google_client_id,
+        "redirect_uri": settings.google_redirect_uri,
+        "response_type": "code",
+        "scope": "openid email profile",
+        "state": state,
+        "prompt": "select_account",
+    }
+    if not _any_account(any_account):
+        # Restricts the account chooser to the company's Workspace. A
+        # convenience, not a control — `hd` is verified again below.
+        params["hd"] = settings.allowed_email_domain
+    return f"{_AUTHORISE_URL}?" + urlencode(params)
+
+
+def _any_account(override: bool | None) -> bool:
+    """`settings.any_google_account`, injectable because Settings is frozen."""
+    return settings.any_google_account if override is None else override
 
 
 async def exchange_code(code: str) -> dict[str, Any]:
@@ -94,7 +99,9 @@ async def exchange_code(code: str) -> dict[str, Any]:
     return claims_from(id_token)
 
 
-def claims_from(id_token: str, *, audience: str | None = None) -> dict[str, Any]:
+def claims_from(
+    id_token: str, *, audience: str | None = None, any_account: bool | None = None
+) -> dict[str, Any]:
     """Validated claims. Separated from the HTTP call so it can be tested.
 
     `audience` is injectable because Settings is frozen, and these checks are
@@ -126,6 +133,9 @@ def claims_from(id_token: str, *, audience: str | None = None) -> dict[str, Any]
     if not claims.get("email_verified"):
         raise AuthenticationError("Your Google account has no verified email address.")
 
+    if _any_account(any_account):
+        return claims
+
     domain = settings.allowed_email_domain.lower()
     if str(claims.get("hd", "")).lower() != domain:
         logger.warning("sign_in_refused_wrong_workspace", hd=str(claims.get("hd"))[:64])
@@ -139,7 +149,7 @@ def claims_from(id_token: str, *, audience: str | None = None) -> dict[str, Any]
 EMAIL_PATTERN = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 
 
-def authorise_email(email: str) -> str:
+def authorise_email(email: str, *, any_account: bool | None = None) -> str:
     """The normalised address, or a refusal.
 
     Still the last word on which addresses may hold a session, but no longer
@@ -149,6 +159,9 @@ def authorise_email(email: str) -> str:
     normalised = email.strip().lower()
     if not EMAIL_PATTERN.match(normalised):
         raise AuthenticationError("enter a valid email address")
+
+    if _any_account(any_account):
+        return normalised
 
     domain = settings.allowed_email_domain.lower()
     if not normalised.endswith(f"@{domain}"):

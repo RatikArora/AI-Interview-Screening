@@ -48,9 +48,9 @@ def test_a_personal_gmail_claiming_a_company_address_is_refused() -> None:
     the Workspace can produce its hosted-domain claim.
     """
     with pytest.raises(AuthenticationError):
-        claims_from(_id_token(hd=None), audience=AUDIENCE)
+        claims_from(_id_token(hd=None), audience=AUDIENCE, any_account=False)
     with pytest.raises(AuthenticationError):
-        claims_from(_id_token(hd="gmail.com"), audience=AUDIENCE)
+        claims_from(_id_token(hd="gmail.com"), audience=AUDIENCE, any_account=False)
 
 
 def test_an_unverified_email_is_refused() -> None:
@@ -81,7 +81,7 @@ def test_garbage_is_refused_rather_than_crashing() -> None:
 
 def test_the_authorisation_url_carries_state_and_pins_the_workspace() -> None:
     state = new_state()
-    url = authorisation_url(state)
+    url = authorisation_url(state, any_account=False)
     assert f"state={state}" in url
     assert "hd=example.com" in url
     assert "response_type=code" in url
@@ -89,3 +89,35 @@ def test_the_authorisation_url_carries_state_and_pins_the_workspace() -> None:
 
 def test_each_state_is_unique() -> None:
     assert len({new_state() for _ in range(50)}) == 50
+
+
+# --- local development: any Google account ------------------------------------
+
+
+def test_locally_a_personal_gmail_may_sign_in() -> None:
+    claims = claims_from(
+        _id_token(email="someone@gmail.com", hd=None), audience=AUDIENCE, any_account=True
+    )
+    assert claims["email"] == "someone@gmail.com"
+
+
+def test_any_account_mode_still_requires_a_verified_email() -> None:
+    with pytest.raises(AuthenticationError):
+        claims_from(_id_token(hd=None, email_verified=False), audience=AUDIENCE, any_account=True)
+
+
+def test_any_account_mode_drops_the_workspace_pin_from_the_chooser() -> None:
+    assert "hd=" not in authorisation_url(new_state(), any_account=True)
+
+
+def test_any_account_mode_can_never_be_on_outside_local() -> None:
+    """A recruiter session reads every candidate's data; a deployment that let
+    any Google user in would hand it to strangers."""
+    from screening.core.config import Settings
+
+    staging = Settings(app_env="staging", allow_any_google_account=True)
+    assert staging.any_google_account is False
+    with pytest.raises(RuntimeError, match="allow_any_google_account"):
+        staging.validate_for_production()
+    local = Settings(app_env="local", allow_any_google_account=True)
+    assert local.any_google_account is True

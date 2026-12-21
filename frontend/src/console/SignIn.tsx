@@ -94,7 +94,9 @@ export function SignIn() {
               Continue with Google
             </a>
             <div style={{ fontSize: 13, color: "var(--muted)", marginTop: 12 }}>
-              Your {mode.domain} Workspace account. Nothing to set up.
+              {mode.domain
+                ? `Your ${mode.domain} Workspace account. Nothing to set up.`
+                : "Any Google account (local development)."}
             </div>
           </>
         )}
