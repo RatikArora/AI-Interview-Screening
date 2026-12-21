@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 
 import { ApiError, recruiter, type RoleSummary } from "../api";
-import { Kicker, Rule } from "../ui";
+import { ErrorText, Kicker, Rule } from "../ui";
 
 const MIN_DOCUMENT_CHARS = 200;
 
@@ -17,6 +17,17 @@ export function Roles() {
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
+  const [query, setQuery] = useState("");
+  const [onlyActive, setOnlyActive] = useState(false);
+  const needle = query.trim().toLowerCase();
+  const shown = roles.filter(
+    (role) =>
+      (!onlyActive || role.interviews > 0) &&
+      (!needle ||
+        [role.title, role.department, role.location]
+          .filter(Boolean)
+          .some((field) => String(field).toLowerCase().includes(needle))),
+  );
 
   const load = useCallback(() => {
     void recruiter
@@ -46,7 +57,7 @@ export function Roles() {
   };
 
   return (
-    <div style={{ padding: "26px 34px", overflow: "auto" }}>
+    <div style={{ flex: 1, minHeight: 0, overflow: "auto", padding: "30px 32px" }}>
       <Kicker>Roles</Kicker>
       <div
         style={{
@@ -57,9 +68,9 @@ export function Roles() {
           margin: "6px 0 4px",
         }}
       >
-        <h1 style={{ fontSize: 34, letterSpacing: "-.02em", margin: 0 }}>
+        <h2 style={{ fontSize: 28, letterSpacing: "-.02em", margin: 0 }}>
           {roles.length} {roles.length === 1 ? "role" : "roles"}
-        </h1>
+        </h2>
         <div style={{ display: "flex", gap: 8 }}>
           <button
             onClick={() => void importFromBoard()}
@@ -99,16 +110,38 @@ export function Roles() {
 
       {adding && <AddRoleForm onAdded={() => { setAdding(false); load(); }} />}
 
+      {roles.length > 0 && (
+        <div className="toolbar" style={{ marginBottom: 14 }}>
+          <input
+            value={query}
+            onChange={(event) => setQuery(event.target.value)}
+            placeholder="Search title, team or location"
+            className="input search"
+            aria-label="Search roles"
+          />
+          <div className="chips">
+            <button className="chip" aria-pressed={!onlyActive} onClick={() => setOnlyActive(false)}>
+              All {roles.length}
+            </button>
+            <button className="chip" aria-pressed={onlyActive} onClick={() => setOnlyActive(true)}>
+              With interviews {roles.filter((role) => role.interviews > 0).length}
+            </button>
+          </div>
+        </div>
+      )}
+
       <Rule style={{ margin: "6px 0 0" }} />
-      {roles.map((role) => (
+      {shown.map((role) => (
         <div
           key={role.id}
+          className="row-hover"
           style={{
             display: "grid",
             gridTemplateColumns: "minmax(0,1fr) auto",
             gap: 20,
             alignItems: "center",
-            padding: "15px 0",
+            padding: "15px 8px",
+            margin: "0 -8px",
             borderBottom: "1px solid var(--line)",
           }}
         >
@@ -130,19 +163,19 @@ export function Roles() {
                   ? "Competencies already parsed — the next candidate for this role reuses them"
                   : "Parsed the first time a candidate is prepared for it"
               }
-              style={{
-                fontSize: 11,
-                letterSpacing: ".1em",
-                textTransform: "uppercase",
-                color: role.prepared ? "var(--ink)" : "var(--muted)",
-                whiteSpace: "nowrap",
-              }}
+              className="pill"
+              data-tone={role.prepared ? "done" : undefined}
+              style={{ color: role.prepared ? "var(--ink)" : "var(--muted)" }}
             >
               {role.prepared ? "Parsed" : "Not parsed yet"}
             </span>
           </div>
         </div>
       ))}
+
+      {roles.length > 0 && shown.length === 0 && (
+        <p style={{ fontSize: 14, color: "var(--muted)", paddingTop: 18 }}>No role matches that search.</p>
+      )}
 
       {roles.length === 0 && (
         <p style={{ fontSize: 14, color: "var(--muted)", paddingTop: 18, textWrap: "pretty" }}>
@@ -215,7 +248,7 @@ function AddRoleForm({ onAdded }: { onAdded: () => void }) {
           ? `${description.trim().length} of ${MIN_DOCUMENT_CHARS} characters — paste the real posting, not a title`
           : `${description.trim().length} characters`}
       </div>
-      {error && <div style={{ fontSize: 13, color: "var(--accent)" }}>{error}</div>}
+      {error && <ErrorText>{error}</ErrorText>}
       <button
         type="submit"
         disabled={busy || short}

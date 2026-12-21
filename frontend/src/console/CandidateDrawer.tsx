@@ -10,7 +10,7 @@ import {
   type Transcript,
   type TranscriptTurn,
 } from "../api";
-import { Kicker, Rule } from "../ui";
+import { Kicker, Modal, Rule } from "../ui";
 
 const LEVEL_LABEL: Record<string, string> = {
   strong_evidence: "Strong evidence",
@@ -209,19 +209,8 @@ export function CandidateDrawer({
   }, [deepBusy, interviewId]);
 
   return (
-    <div
-      onClick={onClose}
-      style={{
-        position: "fixed",
-        inset: 0,
-        background: "color-mix(in srgb,#141312 55%,transparent)",
-        display: "flex",
-        justifyContent: "flex-end",
-        zIndex: 10,
-      }}
-    >
+    <Modal label={candidateName} onClose={onClose} variant="drawer">
       <div
-        onClick={(event) => event.stopPropagation()}
         style={{
           background: "var(--bg)",
           borderLeft: "2px solid var(--line-strong)",
@@ -345,6 +334,7 @@ export function CandidateDrawer({
               style={{
                 margin: "0 0 12px",
                 whiteSpace: "pre-wrap",
+                overflowWrap: "anywhere",
                 fontSize: 12.5,
                 lineHeight: 1.55,
                 fontFamily: "ui-monospace,Menlo,monospace",
@@ -413,13 +403,14 @@ export function CandidateDrawer({
           </>
         )}
 
-        <div style={{ display: "flex", gap: 8, marginTop: 28 }}>
+        <div className="tabs" role="tablist" style={{ marginTop: 28 }}>
           {(["report", "transcript", "cost"] as const).map((name) => (
             <button
               key={name}
+              role="tab"
               onClick={() => setTab(name)}
-              className={tab === name ? "btn btn-primary" : "btn btn-secondary"}
-              style={{ fontSize: 12, padding: "7px 12px", textTransform: "capitalize" }}
+              className="tab"
+              aria-selected={tab === name}
             >
               {name}
             </button>
@@ -437,13 +428,13 @@ export function CandidateDrawer({
               gap: 10,
             }}
           >
-            <div style={{ display: "flex", gap: 6 }}>
+            <div className="chips">
               {(["standard", "deep"] as const).map((page) => (
                 <button
                   key={page}
                   onClick={() => setReportPage(page)}
-                  className={reportPage === page ? "btn btn-primary" : "btn btn-secondary"}
-                  style={{ fontSize: 12, padding: "6px 11px" }}
+                  className="chip"
+                  aria-pressed={reportPage === page}
                 >
                   {page === "standard" ? "Standard" : "Deep"}
                 </button>
@@ -646,10 +637,8 @@ export function CandidateDrawer({
                 style={{ padding: "10px 0", borderBottom: "1px solid var(--line)" }}
               >
                 <div
+                  className="label"
                   style={{
-                    fontSize: 10,
-                    letterSpacing: ".14em",
-                    textTransform: "uppercase",
                     color: turn.speaker === "candidate" ? "var(--accent)" : "var(--muted)",
                     marginBottom: 3,
                   }}
@@ -722,7 +711,7 @@ export function CandidateDrawer({
           </>
         )}
       </div>
-    </div>
+    </Modal>
   );
 }
 
@@ -767,7 +756,6 @@ function Analysing({
           style={{
             width: 8,
             height: 8,
-            borderRadius: "50%",
             background: "var(--accent)",
             animation: "recdot 1.4s ease-in-out infinite",
             flex: "none",
@@ -945,10 +933,8 @@ function EvidenceMeter({ level }: { level: string }) {
   return (
     <div style={{ display: "flex", flexDirection: "column", alignItems: "flex-end", gap: 6 }}>
       <span
+        className="label"
         style={{
-          fontSize: 11,
-          letterSpacing: ".1em",
-          textTransform: "uppercase",
           whiteSpace: "nowrap",
           color: filled ? "var(--ink)" : "var(--muted)",
         }}
@@ -975,15 +961,7 @@ function EvidenceMeter({ level }: { level: string }) {
 function Stat({ label, value }: { label: string; value: string }) {
   return (
     <div>
-      <div
-        style={{
-          fontSize: 10,
-          letterSpacing: ".14em",
-          textTransform: "uppercase",
-          color: "var(--muted)",
-          marginBottom: 4,
-        }}
-      >
+      <div className="label" style={{ marginBottom: 4 }}>
         {label}
       </div>
       <div style={{ fontSize: 18 }}>{value}</div>

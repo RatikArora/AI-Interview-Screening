@@ -36,7 +36,7 @@ export function SignIn() {
       <div
         style={{
           background: "var(--accent)",
-          color: "#f3f2f2",
+          color: "var(--bg)",
           display: "flex",
           flexDirection: "column",
           justifyContent: "space-between",

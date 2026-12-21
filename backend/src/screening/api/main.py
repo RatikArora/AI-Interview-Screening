@@ -124,7 +124,8 @@ async def handle_app_error(_request: Request, exc: AppError) -> JSONResponse:
     """
     if exc.http_status >= 500:
         logger.error("request_failed", code=exc.code, message=exc.message, **exc.context)
-        await record_issue("server_error", f"{_request.url.path}: {exc.code}: {exc.message}")
+        kind = "storage_unreachable" if exc.code == "storage_error" else "server_error"
+        await record_issue(kind, f"{_request.url.path}: {exc.message}")
     else:
         logger.info("request_rejected", code=exc.code, message=exc.message)
 

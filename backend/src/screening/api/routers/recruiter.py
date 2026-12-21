@@ -1407,7 +1407,13 @@ async def ops_overview(
     pipeline = [
         PipelineStage(
             status=member.value,
-            label=_STAGE_LABELS.get(member, member.value),
+            # The candidate list shows draft and preparing as one stage; an
+            # operator needs them apart, or the pipeline shows the same label twice.
+            label=(
+                "Queued"
+                if member is InterviewStatus.DRAFT
+                else _STAGE_LABELS.get(member, member.value)
+            ),
             count=counts.get(member.value, 0),
         )
         for member in InterviewStatus

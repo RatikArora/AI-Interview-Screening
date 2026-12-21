@@ -8,7 +8,7 @@ import {
   type DeviceCheck,
   type LevelMeter,
 } from "../media";
-import { Kicker, MicBars, Rule } from "../ui";
+import { ErrorText, Kicker, MicBars, Rule } from "../ui";
 
 // A device label is whatever the driver says it is, and some are very long.
 const TRUNCATE = {
@@ -211,9 +211,7 @@ export function Preflight({
         </div>
 
         {error && (
-          <div style={{ marginTop: 18, fontSize: 13, color: "var(--accent)", textWrap: "pretty" }}>
-            {error}
-          </div>
+          <ErrorText style={{ marginTop: 18, textWrap: "pretty" }}>{error}</ErrorText>
         )}
 
         <div

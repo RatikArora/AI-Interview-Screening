@@ -90,7 +90,6 @@ export function Reconnecting({
                 height: 8,
                 background: "var(--ink)",
                 opacity: 0.5,
-                borderRadius: "50%",
                 animation: "recdot 1.8s ease-in-out infinite",
               }}
             />

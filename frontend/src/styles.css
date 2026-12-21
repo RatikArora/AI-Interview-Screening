@@ -33,6 +33,9 @@
   --line-strong: color-mix(in srgb, #201e1d 42%, transparent);
   --muted: color-mix(in srgb, #201e1d 55%, transparent);
   --faint: color-mix(in srgb, #201e1d 8%, transparent);
+  --scrim: color-mix(in srgb, #141312 55%, transparent);
+  --ok: #1a7f37;
+  --warn: #9a6700;
 }
 
 [data-theme="dark"] {
@@ -44,6 +47,9 @@
   --line-strong: color-mix(in srgb, #f0eeec 38%, transparent);
   --muted: color-mix(in srgb, #f0eeec 58%, transparent);
   --faint: color-mix(in srgb, #f0eeec 7%, transparent);
+  --scrim: color-mix(in srgb, #141312 55%, transparent);
+  --ok: #3fb950;
+  --warn: #d29922;
 }
 
 *,
@@ -150,6 +156,13 @@ p {
   outline-offset: 0;
 }
 
+.label {
+  font-size: 11px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
 .kicker {
   font-size: 11px;
   letter-spacing: 0.16em;
@@ -168,9 +181,6 @@ p {
   min-width: 0;
   overflow: hidden;
 }
-.app-header .nav-secondary {
-  display: none;
-}
 
 .console-grid {
   grid-template-columns: minmax(0, 1fr) 400px;
@@ -183,9 +193,6 @@ p {
 }
 
 @media (min-width: 1180px) {
-  .app-header .nav-secondary {
-    display: inline;
-  }
   .row-grid {
     grid-template-columns: 1.4fr 1fr 1fr 1fr 0.7fr;
   }
@@ -207,7 +214,7 @@ p {
    screen that must not be hard to read, since its whole job is convincing
    someone their microphone works. `!important` because the widths are inline,
    the way the design wrote them. */
-@media (max-width: 1000px) {
+@media (max-width: 1180px) {
   .pane-split {
     grid-template-columns: minmax(0, 1fr) !important;
     grid-auto-rows: min-content;
@@ -262,4 +269,181 @@ p {
     animation: none !important;
     transition: none !important;
   }
+}
+
+/* Shared console pieces: tabs, chips, status pills, toolbar. */
+
+.tabs {
+  display: flex;
+  gap: 4px;
+  border-bottom: 1px solid var(--line);
+}
+.tab {
+  background: none;
+  border: none;
+  border-bottom: 2px solid transparent;
+  margin-bottom: -1px;
+  padding: 8px 12px;
+  font: 600 13px var(--font-body);
+  color: var(--muted);
+  cursor: pointer;
+  text-transform: capitalize;
+}
+.tab:hover {
+  color: var(--ink);
+}
+.tab[aria-selected="true"] {
+  color: var(--ink);
+  border-bottom-color: var(--accent);
+}
+
+.chips {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.chip {
+  border: 1px solid var(--line);
+  background: transparent;
+  color: var(--muted);
+  font: 400 12px var(--font-body);
+  padding: 5px 10px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.chip:hover {
+  border-color: var(--line-strong);
+  color: var(--ink);
+}
+.chip[aria-pressed="true"] {
+  background: var(--ink);
+  border-color: var(--ink);
+  color: var(--bg);
+  font-weight: 600;
+}
+
+.pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--ink);
+  white-space: nowrap;
+}
+.pill::before {
+  content: "";
+  width: 7px;
+  height: 7px;
+  flex: none;
+  background: var(--muted);
+}
+.pill[data-tone="live"]::before {
+  background: var(--ok);
+}
+.pill[data-tone="done"]::before {
+  background: var(--ink);
+}
+.pill[data-tone="wait"]::before {
+  background: var(--warn);
+}
+.pill[data-tone="bad"] {
+  color: var(--accent);
+}
+.pill[data-tone="bad"]::before {
+  background: var(--accent);
+}
+
+.toolbar {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+  align-items: center;
+}
+.toolbar > .input {
+  width: auto;
+  font-size: 13px;
+  padding: 8px 10px;
+}
+.toolbar > .search {
+  flex: 1 1 220px;
+}
+
+.avatar {
+  width: 32px;
+  height: 32px;
+  flex: none;
+  display: grid;
+  place-items: center;
+  background: var(--faint);
+  border: 1px solid var(--line);
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+}
+
+.row-hover {
+  transition: background 0.12s;
+}
+.row-hover:hover {
+  background: var(--faint);
+}
+
+.picker {
+  position: relative;
+  min-width: 0;
+}
+.toolbar > .picker {
+  flex: 0 1 280px;
+}
+.picker-button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 13px;
+  padding: 8px 10px;
+  cursor: pointer;
+  text-align: left;
+}
+.picker-value {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.picker-pop {
+  position: absolute;
+  top: calc(100% + 4px);
+  right: 0;
+  min-width: 100%;
+  width: max-content;
+  max-width: min(420px, 90vw);
+  background: var(--surface);
+  border: 1px solid var(--line-strong);
+  box-shadow: 0 12px 32px rgb(0 0 0 / 0.35);
+  z-index: 20;
+}
+.picker-list {
+  max-height: 320px;
+  overflow: auto;
+}
+.picker-option {
+  padding: 8px 12px;
+  font-size: 13px;
+  color: var(--ink);
+  cursor: pointer;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.picker-option[data-active="true"] {
+  background: var(--faint);
+}
+.picker-option[aria-selected="true"] {
+  color: var(--accent);
+  font-weight: 600;
+}
+.picker-empty {
+  padding: 12px;
+  font-size: 13px;
+  color: var(--muted);
 }

@@ -9,7 +9,7 @@ import {
   type ModelStat,
   type OpsOverview,
 } from "../api";
-import { Kicker } from "../ui";
+import { asButton, ErrorText, Kicker } from "../ui";
 
 const WINDOWS = [
   { label: "24h", days: 1 },
@@ -90,19 +90,13 @@ export function Ops() {
             {data ? `${data.llm_calls} model call${data.llm_calls === 1 ? "" : "s"}` : "Loading…"}
           </h2>
         </div>
-        <div style={{ display: "flex", gap: 4 }}>
+        <div className="chips" role="group" aria-label="Time window">
           {WINDOWS.map((window_) => (
             <button
               key={window_.days}
               onClick={() => setDays(window_.days)}
-              className="btn btn-ghost"
-              style={{
-                fontSize: 12,
-                padding: "5px 10px",
-                color: days === window_.days ? "var(--ink)" : "var(--muted)",
-                fontWeight: days === window_.days ? 600 : 400,
-                borderBottom: days === window_.days ? "2px solid var(--ink)" : "2px solid transparent",
-              }}
+              className="chip"
+              aria-pressed={days === window_.days}
             >
               {window_.label}
             </button>
@@ -110,7 +104,7 @@ export function Ops() {
         </div>
       </div>
 
-      {error && <div style={{ marginBottom: 18, fontSize: 13, color: "var(--accent)" }}>{error}</div>}
+      {error && <ErrorText style={{ marginBottom: 18 }}>{error}</ErrorText>}
 
       {data && (
         <>
@@ -169,15 +163,7 @@ export function Ops() {
                   style={{ padding: "12px 0", borderBottom: "1px solid var(--line)" }}
                 >
                   <div style={{ display: "flex", gap: 10, alignItems: "baseline" }}>
-                    <span
-                      style={{
-                        fontSize: 10,
-                        letterSpacing: ".12em",
-                        textTransform: "uppercase",
-                        color: "var(--accent)",
-                        flex: "none",
-                      }}
-                    >
+                    <span className="label" style={{ color: "var(--accent)", flex: "none" }}>
                       {failure.kind}
                     </span>
                     <span style={{ fontSize: 14, fontWeight: 600 }}>{failure.candidate_name}</span>
@@ -193,6 +179,7 @@ export function Ops() {
                       marginTop: 4,
                       lineHeight: 1.5,
                       textWrap: "pretty",
+                      overflowWrap: "anywhere",
                     }}
                   >
                     {failure.error}
@@ -215,15 +202,7 @@ export function Ops() {
                   style={{ padding: "12px 0", borderBottom: "1px solid var(--line)" }}
                 >
                   <div style={{ display: "flex", gap: 10, alignItems: "baseline" }}>
-                    <span
-                      style={{
-                        fontSize: 10,
-                        letterSpacing: ".12em",
-                        textTransform: "uppercase",
-                        color: "var(--accent)",
-                        flex: "none",
-                      }}
-                    >
+                    <span className="label" style={{ color: "var(--accent)", flex: "none" }}>
                       {crash.error_type}
                     </span>
                     <span style={{ fontSize: 14, fontWeight: 600 }}>{crash.candidate_name}</span>
@@ -276,15 +255,17 @@ export function Ops() {
                     }}
                   >
                     <span style={{ width: 190, flex: "none" }}>{slice.key}</span>
-                    <span
-                      style={{
-                        height: 6,
-                        width: `${Math.max(share, 0.6)}%`,
-                        background: "var(--ink)",
-                        flex: "none",
-                      }}
-                    />
-                    <span style={{ marginLeft: "auto", color: "var(--muted)", flex: "none" }}>
+                    <span style={{ flex: 1, minWidth: 0 }}>
+                      <span
+                        style={{
+                          display: "block",
+                          height: 6,
+                          width: `${Math.max(share, 0.6)}%`,
+                          background: "var(--ink)",
+                        }}
+                      />
+                    </span>
+                    <span style={{ color: "var(--muted)", flex: "none" }}>
                       {slice.calls} call{slice.calls === 1 ? "" : "s"}
                     </span>
                     <span style={{ width: 84, textAlign: "right", flex: "none" }}>
@@ -348,16 +329,13 @@ function ModelTable({ rows }: { rows: ModelStat[] }) {
     <div style={{ overflowX: "auto" }}>
       <div style={{ minWidth: 860 }}>
         <div
+          className="label"
           style={{
             display: "grid",
             gridTemplateColumns: columns,
             gap: 12,
             padding: "12px 0 8px",
             borderBottom: "2px solid var(--line-strong)",
-            fontSize: 10,
-            letterSpacing: ".12em",
-            textTransform: "uppercase",
-            color: "var(--muted)",
           }}
         >
           <span>Model</span>
@@ -471,7 +449,8 @@ function IssueList({ rows }: { rows: IssueGroup[] }) {
         return (
           <div
             key={key}
-            onClick={() => setOpen(expanded ? null : key)}
+            {...asButton(() => setOpen(expanded ? null : key))}
+            aria-expanded={expanded}
             title={row.message}
             style={{ padding: "12px 0", borderBottom: "1px solid var(--line)", cursor: "pointer" }}
           >
@@ -482,21 +461,13 @@ function IssueList({ rows }: { rows: IssueGroup[] }) {
                 style={{
                   width: 8,
                   height: 8,
-                  borderRadius: "50%",
                   flex: "none",
                   alignSelf: "center",
-                  background: row.severity === "error" ? "#d64545" : "#e0a030",
+                  background: row.severity === "error" ? "var(--accent)" : "var(--warn)",
                 }}
               />
               <span style={{ fontSize: 14, fontWeight: 600 }}>{row.title}</span>
-              <span
-                style={{
-                  fontSize: 10,
-                  letterSpacing: ".12em",
-                  textTransform: "uppercase",
-                  color: "var(--muted)",
-                }}
-              >
+              <span className="label">
                 {row.source}
               </span>
               <span style={{ fontSize: 12, color: "var(--muted)" }}>×{row.count}</span>
@@ -528,15 +499,9 @@ function IssueList({ rows }: { rows: IssueGroup[] }) {
 }
 
 
-/**
- * One tile per key or service the product depends on. A revoked or expired key
- * shows here before an interview has a chance to fail on it.
- */
 function ProviderStrip({ rows }: { rows: ProviderStatus[] | null }) {
   if (rows === null) return <Empty>Checking keys…</Empty>;
   const label = { ok: "Working", failing: "Failing", not_configured: "Not set" } as const;
-  // Same shape as the metrics row above: a value over a muted label, with the
-  // accent colour reserved for what needs attention.
   return (
     <div style={{ display: "flex", gap: 34, flexWrap: "wrap" }}>
       {rows.map((row) => (

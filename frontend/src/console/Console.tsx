@@ -10,7 +10,7 @@ import {
   type Recruiter,
   type RoleSummary,
 } from "../api";
-import { Kicker } from "../ui";
+import { asButton, ConfirmDialog, ErrorText, Kicker, Picker } from "../ui";
 import { AddCandidate } from "./AddCandidate";
 import { InviteDialog } from "./InviteDialog";
 import { CandidateDrawer } from "./CandidateDrawer";
@@ -81,18 +81,15 @@ export function Console({ me, onSignedOut }: { me: Recruiter; onSignedOut: () =>
   // silently killing the one the candidate may already have, and ask before
   // replacing one minted elsewhere.
   const minted = useRef(new Map<string, InviteMinted>());
-  const sendLink = async (row: InterviewListItem) => {
+  const [replacing, setReplacing] = useState<InterviewListItem | null>(null);
+  const sendLink = async (row: InterviewListItem, confirmed = false) => {
     const known = minted.current.get(row.interview_id);
     if (known) {
       setInvite(known);
       return;
     }
-    if (
-      row.invite_sent &&
-      !window.confirm(
-        "A link was already issued for this interview. Issue a new one? The previous link will stop working.",
-      )
-    ) {
+    if (row.invite_sent && !confirmed) {
+      setReplacing(row);
       return;
     }
     try {
@@ -131,22 +128,20 @@ export function Console({ me, onSignedOut }: { me: Recruiter; onSignedOut: () =>
             AI Interview Screening
           </span>
           <span style={{ width: 1, height: 14, background: "var(--line)", flex: "none" }} />
-          {NAV.map((item) => (
-            <button
-              key={item}
-              onClick={() => setTab(item)}
-              className="btn btn-ghost"
-              style={{
-                fontSize: 12,
-                padding: 0,
-                color: tab === item ? "var(--ink)" : "var(--muted)",
-                fontWeight: tab === item ? 600 : 400,
-                whiteSpace: "nowrap",
-              }}
-            >
-              {item}
-            </button>
-          ))}
+          <div className="tabs" role="tablist" style={{ border: "none" }}>
+            {NAV.map((item) => (
+              <button
+                key={item}
+                role="tab"
+                aria-selected={tab === item}
+                onClick={() => setTab(item)}
+                className="tab"
+                style={{ whiteSpace: "nowrap" }}
+              >
+                {item}
+              </button>
+            ))}
+          </div>
         </div>
         <div style={{ display: "flex", alignItems: "center", gap: 14 }}>
           <span style={{ fontSize: 12, color: "var(--muted)" }}>{me.email}</span>
@@ -193,71 +188,55 @@ export function Console({ me, onSignedOut }: { me: Recruiter; onSignedOut: () =>
             </div>
           </div>
 
-          <div
-            style={{
-              display: "flex",
-              gap: 10,
-              flexWrap: "wrap",
-              alignItems: "center",
-              marginBottom: 18,
-            }}
-          >
+          <div className="toolbar" style={{ marginBottom: 12 }}>
             <input
               value={search}
               onChange={(event) => setSearch(event.target.value)}
               placeholder="Search name or email"
-              className="input"
-              style={{ fontSize: 13, padding: "7px 10px", minWidth: 200 }}
+              className="input search"
+              aria-label="Search candidates"
             />
-            <select
+            <Picker
               value={roleId}
-              onChange={(event) => setRoleId(event.target.value)}
-              className="input"
-              style={{ fontSize: 13, padding: "7px 10px" }}
-            >
-              <option value="">Every role</option>
-              {roles.map((role) => (
-                <option key={role.id} value={role.id}>
-                  {role.title}
-                </option>
-              ))}
-            </select>
-            <select
-              value={stage}
-              onChange={(event) => setStage(event.target.value)}
-              className="input"
-              style={{ fontSize: 13, padding: "7px 10px" }}
-            >
-              <option value="">Any stage</option>
-              {STAGE_FILTERS.map((option) => (
-                <option key={option.value} value={option.value}>
-                  {option.label}
-                </option>
-              ))}
-            </select>
-            <div style={{ display: "flex", gap: 2, marginLeft: "auto" }}>
+              onChange={setRoleId}
+              options={roles.map((role) => ({ value: role.id, label: role.title }))}
+              allLabel="Every role"
+              placeholder="Search roles"
+              label="Filter by role"
+            />
+            <div className="chips" role="group" aria-label="Sort" style={{ marginLeft: "auto" }}>
               {(["recent", "coverage"] as const).map((option) => (
                 <button
                   key={option}
                   onClick={() => setSort(option)}
-                  className="btn btn-ghost"
+                  className="chip"
+                  aria-pressed={sort === option}
                   title={
                     option === "coverage"
                       ? "Most complete interviews first — how much was assessed, not how good the candidate is"
                       : "Newest first"
                   }
-                  style={{
-                    fontSize: 12,
-                    padding: "5px 9px",
-                    color: sort === option ? "var(--ink)" : "var(--muted)",
-                    fontWeight: sort === option ? 600 : 400,
-                    borderBottom: sort === option ? "2px solid var(--ink)" : "2px solid transparent",
-                  }}
                 >
                   {option === "recent" ? "Newest" : "Most covered"}
                 </button>
               ))}
             </div>
+          </div>
+
+          <div className="chips" style={{ marginBottom: 20, alignItems: "center" }}>
+            <button className="chip" aria-pressed={stage === ""} onClick={() => setStage("")}>
+              All stages
+            </button>
+            {STAGE_FILTERS.map((option) => (
+              <button
+                key={option.value}
+                className="chip"
+                aria-pressed={stage === option.value}
+                onClick={() => setStage(stage === option.value ? "" : option.value)}
+              >
+                {option.label}
+              </button>
+            ))}
             {(roleId || stage || search) && (
               <button
                 onClick={() => {
@@ -266,28 +245,22 @@ export function Console({ me, onSignedOut }: { me: Recruiter; onSignedOut: () =>
                   setSearch("");
                 }}
                 className="btn btn-ghost"
-                style={{ fontSize: 12, color: "var(--accent)" }}
+                style={{ fontSize: 12, color: "var(--accent)", marginLeft: 4 }}
               >
-                Clear
+                Clear filters
               </button>
             )}
           </div>
 
-          {error && (
-            <div style={{ marginBottom: 16, fontSize: 13, color: "var(--accent)" }}>{error}</div>
-          )}
+          {error && <ErrorText style={{ marginBottom: 16 }}>{error}</ErrorText>}
 
           <div
-            className="row-grid"
+            className="row-grid label"
             style={{
               display: "grid",
               gap: 16,
               padding: "0 0 10px",
               borderBottom: "2px solid var(--line-strong)",
-              fontSize: 10,
-              letterSpacing: ".14em",
-              textTransform: "uppercase",
-              color: "var(--muted)",
             }}
           >
             <span>Candidate</span>
@@ -306,12 +279,13 @@ export function Console({ me, onSignedOut }: { me: Recruiter; onSignedOut: () =>
           {rows.map((row) => (
             <div
               key={row.interview_id}
-              className="row-grid"
+              className="row-grid row-hover"
               style={{
                 display: "grid",
                 gap: 16,
                 alignItems: "center",
-                padding: "14px 0",
+                padding: "14px 8px",
+                margin: "0 -8px",
                 borderBottom: "1px solid var(--line)",
                 fontSize: 14,
               }}
@@ -320,27 +294,38 @@ export function Console({ me, onSignedOut }: { me: Recruiter; onSignedOut: () =>
                   stage-specific action on the right is the one thing to do
                   next; this is "show me everything about this person". */}
               <div
-                onClick={() => setOpenFor(row)}
+                {...asButton(() => setOpenFor(row))}
                 style={{ minWidth: 0, cursor: "pointer" }}
                 title="Open this candidate"
               >
-                <div
-                  style={{
-                    fontWeight: 600,
-                    color: "var(--accent)",
-                    textDecoration: "underline",
-                    textUnderlineOffset: 3,
-                  }}
-                >
-                  {row.candidate_name}
+                <div style={{ display: "flex", gap: 12, alignItems: "flex-start" }}>
+                  <span className="avatar" aria-hidden>
+                    {initials(row.candidate_name)}
+                  </span>
+                  <div style={{ minWidth: 0 }}>
+                    <div style={{ fontWeight: 600 }}>{row.candidate_name}</div>
+                    <div
+                      style={{
+                        fontSize: 12,
+                        color: "var(--muted)",
+                        display: "-webkit-box",
+                        WebkitLineClamp: 2,
+                        WebkitBoxOrient: "vertical",
+                        overflow: "hidden",
+                      }}
+                    >
+                      {row.meta}
+                    </div>
+                  </div>
                 </div>
-                <div style={{ fontSize: 12, color: "var(--muted)" }}>{row.meta}</div>
               </div>
-              <div style={{ fontSize: 13, color: "var(--muted)", minWidth: 0 }}>
-                {row.stage}
+              <div style={{ minWidth: 0 }}>
+                <span className="pill" data-tone={stageTone(row.stage)}>
+                  {row.stage}
+                </span>
                 {row.error && (
                   <div
-                    onClick={() => setOpenFor(row)}
+                    {...asButton(() => setOpenFor(row))}
                     style={{
                       fontSize: 11,
                       color: "var(--accent)",
@@ -433,6 +418,19 @@ export function Console({ me, onSignedOut }: { me: Recruiter; onSignedOut: () =>
       </div>
 
       {invite && <InviteDialog invite={invite} onClose={() => setInvite(null)} />}
+      {replacing && (
+        <ConfirmDialog
+          title="Issue a new link?"
+          body="A link was already issued for this interview. A new one stops the previous link from working."
+          confirmLabel="Issue new link"
+          onCancel={() => setReplacing(null)}
+          onConfirm={() => {
+            const row = replacing;
+            setReplacing(null);
+            void sendLink(row, true);
+          }}
+        />
+      )}
       {openFor && (
         <CandidateDrawer
           interviewId={openFor.interview_id}
@@ -442,6 +440,23 @@ export function Console({ me, onSignedOut }: { me: Recruiter; onSignedOut: () =>
       )}
     </div>
   );
+}
+
+function initials(name: string): string {
+  const parts = name.trim().split(/\s+/).filter(Boolean);
+  const first = parts[0]?.[0] ?? "";
+  const last = parts.length > 1 ? (parts[parts.length - 1]?.[0] ?? "") : "";
+  return (first + last).toUpperCase() || "?";
+}
+
+function stageTone(label: string): "live" | "done" | "wait" | "bad" | undefined {
+  const text = label.toLowerCase();
+  if (text.includes("fail") || text.includes("abandon") || text.includes("expired")) return "bad";
+  if (text.includes("interviewing")) return "live";
+  if (text.includes("report ready")) return "done";
+  if (text.includes("ready") || text.includes("analys") || text.includes("pars") || text.includes("prepar"))
+    return "wait";
+  return undefined;
 }
 
 // Stage values are the backend's InterviewStatus, not the display labels the

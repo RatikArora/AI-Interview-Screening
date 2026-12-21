@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 
 import type { Session } from "../live";
 import { startOrb } from "../orb";
-import { Rule } from "../ui";
+import { ConfirmDialog } from "../ui";
 import { Stage, TurnLabel } from "./Stage";
 
 export function Live({
@@ -45,12 +45,21 @@ export function Live({
           flex: "none",
         }}
       >
-        <div style={{ display: "flex", alignItems: "center", gap: 18 }}>
-          <span style={{ fontSize: 11, letterSpacing: ".16em", textTransform: "uppercase" }}>
+        <div style={{ display: "flex", alignItems: "center", gap: 18, minWidth: 0 }}>
+          <span style={{ fontSize: 11, letterSpacing: ".16em", textTransform: "uppercase", flex: "none" }}>
             AI Interview Screening
           </span>
-          <span style={{ width: 1, height: 14, background: "var(--line)" }} />
-          <span style={{ fontSize: 12, color: "var(--muted)" }}>
+          <span style={{ width: 1, height: 14, background: "var(--line)", flex: "none" }} />
+          <span
+            style={{
+              fontSize: 12,
+              color: "var(--muted)",
+              minWidth: 0,
+              overflow: "hidden",
+              textOverflow: "ellipsis",
+              whiteSpace: "nowrap",
+            }}
+          >
             {roleTitle} &middot; {candidateName}
           </span>
         </div>
@@ -82,7 +91,6 @@ export function Live({
                 width: 8,
                 height: 8,
                 background: "var(--accent)",
-                borderRadius: "50%",
                 animation: "recdot 2.6s ease-in-out infinite",
                 flex: "none",
               }}
@@ -151,7 +159,7 @@ export function Live({
         {/* Progress, with no label. How far along they are is worth knowing;
             which internal section it is called is not, and the mic meter that
             used to sit here said nothing the orb does not now say better. */}
-        <div style={{ display: "flex", gap: 4, flex: "none" }} aria-label="Interview progress">
+        <div role="img" style={{ display: "flex", gap: 4, flex: "none" }} aria-label="Interview progress">
           {Array.from({ length: section?.total_sections ?? 4 }, (_, i) => (
             <div
               key={i}
@@ -169,8 +177,9 @@ export function Live({
         <div style={{ display: "flex", alignItems: "center", gap: 6, flex: "none" }}>
           <button
             onClick={() => setSelfViewOn((on) => !on)}
-            className="btn btn-secondary"
-            style={{ fontSize: 12, padding: "9px 14px", borderColor: "var(--line)" }}
+            className="chip"
+            aria-pressed={selfViewOn}
+            style={{ padding: "9px 14px" }}
           >
             {selfViewOn ? "Self-view on" : "Self-view off"}
           </button>
@@ -185,63 +194,14 @@ export function Live({
       </footer>
 
       {leaveOpen && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          style={{
-            position: "absolute",
-            inset: 0,
-            background: "color-mix(in srgb,#141312 55%,transparent)",
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "center",
-            padding: 24,
-          }}
-        >
-          <div
-            style={{
-              background: "var(--bg)",
-              border: "2px solid var(--line-strong)",
-              maxWidth: 520,
-              width: "100%",
-              padding: "30px 32px",
-            }}
-          >
-            <h3 style={{ fontSize: 24, letterSpacing: "-.01em", margin: "0 0 12px" }}>
-              Leave the interview?
-            </h3>
-            <p
-              style={{
-                fontSize: 15,
-                lineHeight: 1.6,
-                color: "var(--muted)",
-                margin: "0 0 24px",
-                textWrap: "pretty",
-              }}
-            >
-              The interview is not finished. If you leave now, the recording stops here and your
-              recruiter sees a partial conversation. If you are having a technical problem, closing
-              and rejoining resumes where you left off.
-            </p>
-            <Rule style={{ marginBottom: 20 }} />
-            <div style={{ display: "flex", gap: 10 }}>
-              <button
-                onClick={() => setLeaveOpen(false)}
-                className="btn btn-primary"
-                style={{ fontSize: 14, padding: "13px 20px" }}
-              >
-                Stay in the interview
-              </button>
-              <button
-                onClick={onLeave}
-                className="btn btn-secondary"
-                style={{ fontSize: 14, padding: "13px 20px" }}
-              >
-                Leave now
-              </button>
-            </div>
-          </div>
-        </div>
+        <ConfirmDialog
+          title="Leave the interview?"
+          body="The interview is not finished. If you leave now, the recording stops here and your recruiter sees a partial conversation. If you are having a technical problem, closing and rejoining resumes where you left off."
+          confirmLabel="Leave now"
+          cancelLabel="Stay in the interview"
+          onConfirm={onLeave}
+          onCancel={() => setLeaveOpen(false)}
+        />
       )}
     </div>
   );

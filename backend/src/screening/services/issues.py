@@ -55,6 +55,7 @@ TITLES: dict[str, str] = {
     "llm_output_invalid": "Model output failed validation (retried)",
     "llm_output_rejected": "Model output still invalid after every retry",
     "server_error": "Unexpected server error",
+    "storage_unreachable": "Recording storage unreachable",
     "livekit_unreachable": "LiveKit voice server unreachable or key rejected",
     "preparation_failed": "Interview preparation failed",
     "analysis_failed": "Report generation failed",

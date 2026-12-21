@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 
 import {
   ApiError,
@@ -7,20 +7,11 @@ import {
   type NewInterview,
   type RoleSummary,
 } from "../api";
-import { Kicker } from "../ui";
+import { ErrorText, Kicker, Picker } from "../ui";
 
 // Mirrors MIN_DOCUMENT_CHARS in the recruiter router. Enforced there too — this
 // only means the form says so before a submit fails.
 const MIN_DOCUMENT_CHARS = 200;
-
-// The uppercase-label look every field in this form uses.
-const labelStyle = {
-  display: "block",
-  fontSize: 11,
-  letterSpacing: ".12em",
-  textTransform: "uppercase",
-  color: "var(--muted)",
-} as const;
 
 /**
  * Résumé in, interview out.
@@ -85,7 +76,15 @@ export function AddCandidate({ onCreated }: { onCreated: () => void }) {
           setDragging(false);
           void take(event.dataTransfer.files[0]);
         }}
+        role="button"
+        tabIndex={0}
         onClick={() => input.current?.click()}
+        onKeyDown={(event) => {
+          if (event.key === "Enter" || event.key === " ") {
+            event.preventDefault();
+            input.current?.click();
+          }
+        }}
         style={{
           border: `1px dashed ${dragging ? "var(--accent)" : "var(--line-strong)"}`,
           padding: "30px 20px",
@@ -109,7 +108,7 @@ export function AddCandidate({ onCreated }: { onCreated: () => void }) {
         />
       </div>
 
-      {error && <div style={{ fontSize: 13, color: "var(--accent)", padding: "6px 0" }}>{error}</div>}
+      {error && <ErrorText style={{ padding: "6px 0" }}>{error}</ErrorText>}
 
       {document && (
         <NewInterviewForm
@@ -162,6 +161,10 @@ function NewInterviewForm({
   const [focus, setFocus] = useState<string[]>([]);
   const [focusDraft, setFocusDraft] = useState("");
   const [showText, setShowText] = useState(false);
+  const roleLabelId = useId();
+  const difficultyLabelId = useId();
+  const focusLabelId = useId();
+  const lengthLabelId = useId();
 
   const addFocus = () => {
     const tag = focusDraft.trim();
@@ -221,31 +224,26 @@ function NewInterviewForm({
 
       <Field label="Candidate name" value={name} onChange={setName} required />
       <Field label="Candidate email" value={email} onChange={setEmail} type="email" required />
-      <label
-        style={{
-          fontSize: 11,
-          letterSpacing: ".12em",
-          textTransform: "uppercase",
-          color: "var(--muted)",
-        }}
-      >
-        Role
-        <select
-          className="input"
-          value={roleId}
-          onChange={(event) => setRoleId(event.target.value)}
-          style={{ marginTop: 6 }}
-        >
-          {roles.map((role) => (
-            <option key={role.id} value={role.id}>
-              {role.title}
-              {role.department ? ` — ${role.department}` : ""}
-              {role.prepared ? " ✓" : ""}
-            </option>
-          ))}
-          <option value="">Paste a different one…</option>
-        </select>
-      </label>
+      <div role="group" aria-labelledby={roleLabelId}>
+        <span id={roleLabelId} className="label">
+          Role
+        </span>
+        <div style={{ marginTop: 6 }}>
+          <Picker
+            value={roleId}
+            onChange={setRoleId}
+            options={[
+              ...roles.map((role) => ({
+                value: role.id,
+                label: `${role.title}${role.department ? ` — ${role.department}` : ""}${role.prepared ? " ✓" : ""}`,
+              })),
+              { value: "", label: "Paste a different one…" },
+            ]}
+            placeholder="Search roles"
+            label="Role"
+          />
+        </div>
+      </div>
 
       {/* Only when nothing in the registry fits. The whole point of the
           registry is that this pair is filled in once per opening, not once
@@ -277,33 +275,40 @@ function NewInterviewForm({
         hint="Free-text on top of the controls below. Say what to go hard on, which claims to make them prove — e.g. “verify the Kafka and system-design claims, don't accept hand-wavy answers.”"
       />
 
-      <label style={labelStyle}>
-        Difficulty
-        <select
-          value={difficulty}
-          onChange={(event) =>
-            setDifficulty(event.target.value as "easy" | "standard" | "hard" | "expert")
-          }
-          className="input"
-          style={{ marginTop: 6 }}
-        >
-          <option value="easy">Easy — simple questions, read-the-code only</option>
-          <option value="standard">Standard — a normal screen</option>
-          <option value="hard">Hard — push for specifics, no hand-waving</option>
-          <option value="expert">Expert — senior bar, verify every claim</option>
-        </select>
-      </label>
+      <div role="group" aria-labelledby={difficultyLabelId}>
+        <span id={difficultyLabelId} className="label">
+          Difficulty
+        </span>
+        <div className="chips" style={{ marginTop: 6 }}>
+          {DIFFICULTIES.map((option) => (
+            <button
+              key={option.value}
+              type="button"
+              className="chip"
+              aria-pressed={difficulty === option.value}
+              onClick={() => setDifficulty(option.value)}
+            >
+              {option.label}
+            </button>
+          ))}
+        </div>
+        <div style={{ ...hintStyle, marginTop: 6 }}>
+          {DIFFICULTIES.find((option) => option.value === difficulty)?.hint}
+        </div>
+      </div>
 
-      <label style={labelStyle}>
-        Focus areas (optional)
+      <div role="group" aria-labelledby={focusLabelId}>
+        <span id={focusLabelId} className="label">
+          Focus areas (optional)
+        </span>
         <div style={{ display: "flex", gap: 6, marginTop: 6, flexWrap: "wrap" }}>
           {focus.map((tag) => (
             <button
               key={tag}
               type="button"
               onClick={() => setFocus(focus.filter((t) => t !== tag))}
-              className="btn btn-ghost"
-              style={{ fontSize: 12, textTransform: "none", letterSpacing: 0 }}
+              className="chip"
+              aria-label={`Remove ${tag}`}
               title="Remove"
             >
               {tag} ✕
@@ -323,25 +328,29 @@ function NewInterviewForm({
           onBlur={addFocus}
           placeholder="Type an area and press Enter — e.g. system design, incident response"
           style={{ marginTop: 6 }}
+          aria-labelledby={focusLabelId}
           disabled={focus.length >= 8}
         />
-      </label>
+      </div>
 
-      <label style={labelStyle}>
-        Length
-        <select
-          value={minutes}
-          onChange={(event) => setMinutes(Number(event.target.value))}
-          className="input"
-          style={{ marginTop: 6 }}
-        >
+      <div role="group" aria-labelledby={lengthLabelId}>
+        <span id={lengthLabelId} className="label">
+          Length
+        </span>
+        <div className="chips" style={{ marginTop: 6 }}>
           {[15, 20, 25, 30, 40].map((option) => (
-            <option key={option} value={option}>
-              {option} minutes
-            </option>
+            <button
+              key={option}
+              type="button"
+              className="chip"
+              aria-pressed={minutes === option}
+              onClick={() => setMinutes(option)}
+            >
+              {option} min
+            </button>
           ))}
-        </select>
-      </label>
+        </div>
+      </div>
 
       <div style={{ display: "flex", gap: 8, paddingTop: 4 }}>
         <button type="submit" disabled={busy} className="btn btn-primary" style={{ fontSize: 13 }}>
@@ -376,15 +385,7 @@ function Field({
 }) {
   const short = minLength !== undefined && value.trim().length < minLength;
   return (
-    <label
-      style={{
-        display: "block",
-        fontSize: 11,
-        letterSpacing: ".12em",
-        textTransform: "uppercase",
-        color: "var(--muted)",
-      }}
-    >
+    <label className="label" style={{ display: "block" }}>
       {label}
       {textarea ? (
         <textarea
@@ -422,3 +423,17 @@ function Field({
     </label>
   );
 }
+
+const DIFFICULTIES = [
+  { value: "easy", label: "Easy", hint: "Simple questions, read-the-code only." },
+  { value: "standard", label: "Standard", hint: "A normal screen." },
+  { value: "hard", label: "Hard", hint: "Pushes for specifics, no hand-waving." },
+  { value: "expert", label: "Expert", hint: "Senior bar, verifies every claim." },
+] as const;
+
+const hintStyle: React.CSSProperties = {
+  fontSize: 12,
+  color: "var(--muted)",
+  textTransform: "none",
+  letterSpacing: 0,
+};

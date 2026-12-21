@@ -1,7 +1,7 @@
 import { useState } from "react";
 
 import type { InviteMinted } from "../api";
-import { Rule } from "../ui";
+import { Modal, Rule } from "../ui";
 
 /**
  * The whole invitation, ready to paste.
@@ -21,23 +21,8 @@ export function InviteDialog({ invite, onClose }: { invite: InviteMinted; onClos
   };
 
   return (
-    <div
-      role="dialog"
-      aria-modal="true"
-      onClick={onClose}
-      style={{
-        position: "fixed",
-        inset: 0,
-        background: "color-mix(in srgb,#141312 55%,transparent)",
-        display: "flex",
-        alignItems: "center",
-        justifyContent: "center",
-        padding: 24,
-        zIndex: 10,
-      }}
-    >
+    <Modal label="Send this to the candidate" onClose={onClose}>
       <div
-        onClick={(event) => event.stopPropagation()}
         style={{
           background: "var(--bg)",
           border: "2px solid var(--line-strong)",
@@ -68,7 +53,7 @@ export function InviteDialog({ invite, onClose }: { invite: InviteMinted; onClos
           {copied && <span style={{ fontSize: 13, color: "var(--muted)" }}>{copied} copied</span>}
         </div>
       </div>
-    </div>
+    </Modal>
   );
 }
 

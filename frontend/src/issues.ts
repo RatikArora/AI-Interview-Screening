@@ -1,12 +1,4 @@
-/**
- * Browser-side issue reporting.
- *
- * One entry point, `reportIssue`, used by the candidate flow and by the global
- * error handlers. Which endpoint it hits is decided once at app mount: a page
- * opened with an invite token reports as the candidate, anything else as the
- * recruiter console. Reporting must never break the page, so every failure
- * path here is swallowed.
- */
+/** Browser-side issue reporting. Never throws: reporting a problem must not cause one. */
 import { candidate, recruiter } from "./api";
 
 const MAX_MESSAGE = 500;
