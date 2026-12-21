@@ -59,6 +59,12 @@ server = AgentServer(
     api_key=settings.livekit_api_key.get_secret_value(),
     api_secret=settings.livekit_api_secret.get_secret_value(),
     setup_fnc=prewarm,
+    # Keep one job process loaded and waiting, so a candidate never waits on a
+    # cold spawn. In dev mode the SDK keeps none, and the first spawn after a
+    # restart (imports plus the VAD model) ran past the 10 s default on a busy
+    # laptop: three failed spawns, and the candidate sat alone in the room.
+    num_idle_processes=1,
+    initialize_process_timeout=60.0,
 )
 
 
